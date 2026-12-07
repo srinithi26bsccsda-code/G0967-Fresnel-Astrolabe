@@ -236,6 +236,18 @@ test("the three-second shadow collision ends the watch and retry clears the trai
   assert(game.shadowPosition === null);
 });
 
+test("screen reader status announces state transitions once", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  const status = { textContent: "" };
+  game.statusElement = status;
+  game.state = "TITLE";
+  game.announceState();
+  assert(status.textContent.includes("Press Enter"));
+  game.state = "PAUSED";
+  game.announceState();
+  assert(status.textContent === "Watch paused.");
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");

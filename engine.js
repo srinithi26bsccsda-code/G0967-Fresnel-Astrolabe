@@ -25,6 +25,8 @@ export class GameEngine {
     this.state = "TITLE";
     this.debug = false;
     this.keys = new Set();
+    this.statusElement = document.querySelector("#game-status");
+    this.lastAnnouncedState = "";
     this.player = { x: 480, y: 440, speed: 220 };
     this.levelIndex = 0;
     this.dawnProgress = 0;
@@ -455,6 +457,7 @@ export class GameEngine {
   }
 
   render() {
+    this.announceState();
     const ctx = this.ctx;
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     this.drawBackdrop();
@@ -468,6 +471,23 @@ export class GameEngine {
     this.drawFlash();
     if (this.state !== "PLAYING") this.drawStateCard();
     if (this.debug) this.drawDebug();
+  }
+
+  announceState() {
+    if (!this.statusElement || this.lastAnnouncedState === this.state) return;
+    const levelName = LEVELS[this.levelIndex]?.name;
+    const messages = {
+      TITLE: "Fresnel Astrolabe. Press Enter or click to begin.",
+      PLAYING: `${levelName} started. Align all bearings before dawn.`,
+      LEVEL_CLEAR: `${levelName} complete. Press Enter for the next watch.`,
+      DAWN_TIMEOUT: "Dawn has broken. Retry the watch or choose another.",
+      SHADOW_HIT: "The trailing shadow caught you. Retry the watch.",
+      PAUSED: this.autoPaused ? "Watch paused because the tab lost focus." : "Watch paused.",
+      LEVEL_SELECT: "Level select. Choose an unlocked watch.",
+      GAME_COMPLETE: "All five watches complete. Press Enter to play again."
+    };
+    this.statusElement.textContent = messages[this.state] || "Fresnel Astrolabe";
+    this.lastAnnouncedState = this.state;
   }
 
   drawBackdrop() {
