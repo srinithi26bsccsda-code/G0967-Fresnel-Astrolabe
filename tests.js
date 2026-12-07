@@ -61,6 +61,18 @@ test("shadow history reset drops the previous route", () => {
   assert(shadow.positionAt(0).x === 4);
 });
 
+test("shadow history samples at a bounded cadence", () => {
+  const shadow = new DelayedShadow(3);
+  shadow.reset(0, 0, 0);
+  for (let frame = 1; frame <= 600; frame += 1) {
+    const time = frame / 60;
+    shadow.record(time, time, time * 2);
+  }
+  assert(shadow.history.length < 120, `Expected bounded samples, got ${shadow.history.length}`);
+  assert(shadow.history.length > 80, `Expected a useful three-second trail, got ${shadow.history.length}`);
+  assert(shadow.history[shadow.history.length - 1].time > 9.9);
+});
+
 test("fog intersection returns the segment entry and exit", () => {
   const interval = segmentRectInterval(0, 5, 20, 5, { x: 10, y: 2, width: 3, height: 6 });
   close(interval.enter, 0.5);

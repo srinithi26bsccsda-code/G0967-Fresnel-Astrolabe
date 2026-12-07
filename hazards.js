@@ -49,8 +49,9 @@ export function segmentRectInterval(x1, y1, x2, y2, rect) {
 }
 
 export class DelayedShadow {
-  constructor(delay = 3) {
+  constructor(delay = 3, sampleInterval = 1 / 30) {
     this.delay = delay;
+    this.sampleInterval = sampleInterval;
     this.history = [];
   }
 
@@ -59,6 +60,8 @@ export class DelayedShadow {
   }
 
   record(time, x, y) {
+    const last = this.history[this.history.length - 1];
+    if (last && time - last.time + 1e-9 < this.sampleInterval) return;
     this.history.push({ time, x, y });
     const cutoff = time - this.delay - 0.15;
     while (this.history.length > 2 && this.history[1].time < cutoff) {
