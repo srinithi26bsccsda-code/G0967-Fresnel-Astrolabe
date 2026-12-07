@@ -168,6 +168,15 @@ test("pause action can pause and resume without moving the clock", () => {
   assert(game.state === "PLAYING");
 });
 
+test("procedural audio can be muted and restored", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.toggleAudio();
+  assert(!game.audioEnabled);
+  game.playTone(440, 0.1, 0.01);
+  game.toggleAudio();
+  assert(game.audioEnabled);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");

@@ -27,6 +27,7 @@ Open `tests.html` in the same browser to run the dependency-free gameplay regres
 - **Esc / P:** pause or resume.
 - Switching away from the tab pauses the watch; resume it when you return.
 - **R:** retry the current watch while paused or after a hit/timeout.
+- **M:** toggle procedural audio on or off.
 - **L:** open level select; use **1–5** to launch an unlocked watch.
 - **Enter:** start, continue after a clear, retry after a failure, or replay.
 - **~:** toggle coordinate, angle, dawn, and path-buffer telemetry.

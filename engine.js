@@ -39,6 +39,7 @@ export class GameEngine {
     this.dragNode = -1;
     this.menuReturnState = "TITLE";
     this.audioContext = null;
+    this.audioEnabled = true;
     this.flash = 0;
     this.shadowWarningCooldown = 0;
     this.fogWarningCooldown = 0;
@@ -78,6 +79,7 @@ export class GameEngine {
         || (key === "tab" && this.state === "PLAYING")) event.preventDefault();
       this.wakeAudio();
       if (key === "~" || key === "`") this.debug = !this.debug;
+      if (key === "m") this.toggleAudio();
       this.keys.add(key);
       if ((key === "escape" || key === "p") && this.state === "PLAYING") {
         this.keys.clear();
@@ -311,6 +313,7 @@ export class GameEngine {
   }
 
   wakeAudio() {
+    if (!this.audioEnabled) return;
     if (!this.audioContext) {
       const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextConstructor) return;
@@ -322,7 +325,7 @@ export class GameEngine {
   }
 
   playTone(frequency, duration, volume, type = "sine", delay = 0) {
-    if (!this.audioContext) return;
+    if (!this.audioEnabled || !this.audioContext) return;
     const now = this.audioContext.currentTime + delay;
     const oscillator = this.audioContext.createOscillator();
     const gain = this.audioContext.createGain();
@@ -339,6 +342,11 @@ export class GameEngine {
   playLockChime() {
     this.playTone(660, 0.18, 0.035);
     this.playTone(880, 0.3, 0.03, "sine", 0.12);
+  }
+
+  toggleAudio() {
+    this.audioEnabled = !this.audioEnabled;
+    if (this.audioEnabled) this.wakeAudio();
   }
 
   frame(timestamp) {
@@ -812,7 +820,7 @@ export class GameEngine {
       if (shadowNear || shadowApproaching) {
         this.drawText(shadowNear ? "SHADOW CLOSE  ·  KEEP MOVING" : "SHADOW APPROACHING  ·  KEEP MOVING", 480, 70, 10, "#e29c82", "center", "mono");
       }
-      this.drawText(nearby ? "Q / E ROTATE  ·  TAB NEXT RING  ·  DRAG TO ADJUST" : "TAB NEXT RING  ·  3-SECOND SHADOW  ·  WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
+      this.drawText(nearby ? `Q / E ROTATE  ·  TAB NEXT  ·  M SOUND ${this.audioEnabled ? "ON" : "OFF"}` : `TAB NEXT  ·  M SOUND ${this.audioEnabled ? "ON" : "OFF"}  ·  WATCH YOUR TRAIL`, 480, 523, 9, "#adb0a7", "center", "mono");
     }
   }
 
