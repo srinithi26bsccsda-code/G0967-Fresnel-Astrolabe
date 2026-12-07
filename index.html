@@ -1,1 +1,26 @@
-
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#09131c">
+    <title>Fresnel Astrolabe</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main class="game-shell" aria-label="Fresnel Astrolabe game">
+      <header class="masthead">
+        <p class="eyebrow">LIGHTHOUSE 0967 <span>·</span> NIGHT WATCH</p>
+        <h1>Fresnel <em>Astrolabe</em></h1>
+      </header>
+      <div class="canvas-frame">
+        <canvas id="game" width="960" height="540" aria-label="Game canvas"></canvas>
+      </div>
+      <footer class="footer">
+        <span>ALIGN THE STARS BEFORE DAWN</span>
+        <span class="key-hint">WASD / ARROWS <i>MOVE</i> <b>·</b> E / SPACE <i>INTERACT</i></span>
+      </footer>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

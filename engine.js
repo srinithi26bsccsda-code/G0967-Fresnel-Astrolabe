@@ -1,0 +1,332 @@
+import { LEVELS } from "./levels.js";
+import { AstrolabeNode } from "./astrolabe.js";
+
+const WIDTH = 960;
+const HEIGHT = 540;
+const TAU = Math.PI * 2;
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function angleDistance(a, b) {
+  const delta = ((a - b + 540) % 360) - 180;
+  return Math.abs(delta);
+}
+
+export class GameEngine {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    if (!this.ctx) throw new Error("Canvas 2D rendering is unavailable.");
+    this.state = "TITLE";
+    this.debug = false;
+    this.keys = new Set();
+    this.player = { x: 480, y: 440, speed: 220 };
+    this.levelIndex = 0;
+    this.dawnProgress = 0;
+    this.activeNode = 0;
+    this.nodes = [];
+    this.pointer = { down: false, x: 0, y: 0 };
+    this.lastTime = 0;
+    this.elapsed = 0;
+    this.bindInput();
+    this.resize();
+  }
+
+  start() {
+    window.addEventListener("resize", () => this.resize());
+    requestAnimationFrame((time) => this.frame(time));
+  }
+
+  resize() {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = this.canvas.getBoundingClientRect();
+    this.canvas.width = Math.round(rect.width * ratio);
+    this.canvas.height = Math.round(rect.height * ratio);
+    this.ctx.setTransform(this.canvas.width / WIDTH, 0, 0, this.canvas.height / HEIGHT, 0, 0);
+  }
+
+  bindInput() {
+    window.addEventListener("keydown", (event) => {
+      const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+      if (key === "~" || key === "`") this.debug = !this.debug;
+      this.keys.add(key);
+      if (this.state === "TITLE" && (key === "enter" || key === " ")) this.beginLevel();
+      if (this.state === "LEVEL_CLEAR" && key === "enter") this.beginLevel();
+      if ((this.state === "DAWN_TIMEOUT" || this.state === "SHADOW_HIT") && key === "enter") this.beginLevel();
+    });
+    window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
+    this.canvas.addEventListener("pointerdown", (event) => {
+      this.pointer.down = true;
+      this.updatePointer(event);
+      if (this.state === "TITLE") this.beginLevel();
+    });
+    this.canvas.addEventListener("pointermove", (event) => this.updatePointer(event));
+    window.addEventListener("pointerup", () => { this.pointer.down = false; });
+  }
+
+  updatePointer(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * WIDTH;
+    this.pointer.y = ((event.clientY - rect.top) / rect.height) * HEIGHT;
+  }
+
+  beginLevel(index = this.levelIndex) {
+    this.levelIndex = clamp(index, 0, LEVELS.length - 1);
+    const level = LEVELS[this.levelIndex];
+    this.nodes = level.nodes.map((node) => new AstrolabeNode(node));
+    this.player = { x: 480, y: 440, speed: 220 };
+    this.activeNode = 0;
+    this.dawnProgress = 0;
+    this.elapsed = 0;
+    this.state = "PLAYING";
+  }
+
+  frame(timestamp) {
+    const dt = this.lastTime ? Math.min((timestamp - this.lastTime) / 1000, 0.05) : 0;
+    this.lastTime = timestamp;
+    this.update(dt);
+    this.render();
+    requestAnimationFrame((time) => this.frame(time));
+  }
+
+  update(dt) {
+    if (this.state !== "PLAYING") return;
+    this.elapsed += dt;
+    const level = LEVELS[this.levelIndex];
+    this.dawnProgress = clamp(this.elapsed / level.timeLimit, 0, 1);
+
+    let dx = 0;
+    let dy = 0;
+    if (this.keys.has("a") || this.keys.has("arrowleft")) dx -= 1;
+    if (this.keys.has("d") || this.keys.has("arrowright")) dx += 1;
+    if (this.keys.has("w") || this.keys.has("arrowup")) dy -= 1;
+    if (this.keys.has("s") || this.keys.has("arrowdown")) dy += 1;
+    const length = Math.hypot(dx, dy) || 1;
+    this.player.x = clamp(this.player.x + (dx / length) * this.player.speed * dt, 82, 878);
+    this.player.y = clamp(this.player.y + (dy / length) * this.player.speed * dt, 333, 478);
+
+    if (this.keys.has("e") || this.keys.has(" ")) {
+      const closest = this.nodes.reduce((best, node, index) => {
+        const distance = Math.hypot(this.player.x - node.x, this.player.y - node.y);
+        return distance < best.distance ? { index, distance } : best;
+      }, { index: this.activeNode, distance: Infinity });
+      if (closest.distance < 95) this.activeNode = closest.index;
+    }
+
+    if (this.dawnProgress >= 1) this.state = "DAWN_TIMEOUT";
+  }
+
+  render() {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    this.drawBackdrop();
+    this.drawLens();
+    this.drawChamber();
+    this.drawNodes();
+    this.drawPlayer();
+    this.drawHud();
+    if (this.state !== "PLAYING") this.drawStateCard();
+    if (this.debug) this.drawDebug();
+  }
+
+  drawBackdrop() {
+    const ctx = this.ctx;
+    const dawn = this.dawnProgress;
+    const sky = ctx.createLinearGradient(0, 0, 0, 330);
+    sky.addColorStop(0, dawn > 0.7 ? "#c08169" : "#101c2c");
+    sky.addColorStop(0.58, dawn > 0.7 ? "#d19a76" : "#26394a");
+    sky.addColorStop(1, dawn > 0.7 ? "#7f8a82" : "#537079");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, WIDTH, 340);
+    ctx.fillStyle = "#182c36";
+    ctx.fillRect(0, 248, WIDTH, 92);
+    ctx.fillStyle = "rgba(224, 192, 139, .25)";
+    ctx.fillRect(0, 258, WIDTH, 1);
+    for (let i = 0; i < 10; i += 1) {
+      const y = 266 + i * 7;
+      ctx.strokeStyle = `rgba(208, 190, 156, ${0.08 + i * 0.008})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, y + Math.sin(i * 2) * 2);
+      ctx.lineTo(WIDTH, y);
+      ctx.stroke();
+    }
+    this.drawStars(dawn);
+  }
+
+  drawStars(dawn) {
+    const ctx = this.ctx;
+    const stars = [[116, 72], [206, 119], [304, 53], [405, 102], [517, 64], [658, 110], [755, 54], [851, 94], [897, 147]];
+    stars.forEach(([x, y], index) => {
+      const alpha = clamp(1 - dawn * 1.35, 0, 1) * (0.55 + (index % 3) * 0.15);
+      ctx.fillStyle = `rgba(245, 225, 180, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x, y, index % 4 === 0 ? 2 : 1.3, 0, TAU);
+      ctx.fill();
+    });
+  }
+
+  drawLens() {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(480, 242);
+    ctx.scale(1.48, 0.54);
+    for (let i = 0; i < 7; i += 1) {
+      const radius = 74 + i * 21;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, TAU);
+      ctx.strokeStyle = i % 2 === 0 ? "rgba(204, 177, 127, .58)" : "rgba(151, 196, 194, .28)";
+      ctx.lineWidth = i % 2 === 0 ? 2.2 : 5;
+      ctx.stroke();
+    }
+    for (let i = 0; i < 24; i += 1) {
+      const angle = (i / 24) * TAU;
+      ctx.strokeStyle = "rgba(201, 168, 111, .36)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * 70, Math.sin(angle) * 70);
+      ctx.lineTo(Math.cos(angle) * 208, Math.sin(angle) * 208);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const glow = ctx.createRadialGradient(480, 242, 22, 480, 242, 245);
+    glow.addColorStop(0, "rgba(218, 198, 155, .11)");
+    glow.addColorStop(1, "rgba(218, 198, 155, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(180, 90, 600, 260);
+    ctx.fillStyle = "rgba(10, 17, 22, .62)";
+    ctx.fillRect(0, 0, 68, 340);
+    ctx.fillRect(892, 0, 68, 340);
+    ctx.fillRect(0, 0, WIDTH, 20);
+  }
+
+  drawChamber() {
+    const ctx = this.ctx;
+    const floor = ctx.createLinearGradient(0, 330, 0, 500);
+    floor.addColorStop(0, "#38434a");
+    floor.addColorStop(1, "#1a252c");
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 330, WIDTH, 210);
+    ctx.fillStyle = "#b58b51";
+    ctx.fillRect(70, 330, 820, 4);
+    ctx.fillStyle = "#29343a";
+    ctx.fillRect(74, 334, 812, 72);
+    ctx.fillStyle = "rgba(202, 168, 112, .42)";
+    ctx.fillRect(74, 405, 812, 2);
+    for (let x = 98; x < 880; x += 74) {
+      ctx.fillStyle = "rgba(4, 10, 14, .2)";
+      ctx.fillRect(x, 336, 1, 68);
+      ctx.fillStyle = "#8c714b";
+      ctx.fillRect(x, 398, 2, 20);
+    }
+    ctx.fillStyle = "#c29c61";
+    ctx.fillRect(70, 416, 820, 3);
+    ctx.fillStyle = "rgba(5, 11, 16, .45)";
+    ctx.fillRect(0, 502, WIDTH, 38);
+    ctx.fillStyle = "#a98657";
+    ctx.fillRect(0, 500, WIDTH, 2);
+    this.drawText("NORTH CATWALK", 84, 392, 9, "#a9aaa0", "left", "mono");
+  }
+
+  drawNodes() {
+    const ctx = this.ctx;
+    this.nodes.forEach((node, index) => {
+      ctx.save();
+      ctx.translate(node.x, node.y);
+      ctx.fillStyle = "rgba(9, 15, 19, .45)";
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 38, 13, 0, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = index === this.activeNode ? "#e1bc79" : "#aa8c5c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 25, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(202, 181, 139, .5)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, TAU);
+      ctx.stroke();
+      ctx.fillStyle = "#d8c293";
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      this.drawText(`ASTROLABE ${String(index + 1).padStart(2, "0")}`, node.x, node.y + 48, 9, "#d0c2a5", "center", "mono");
+    });
+  }
+
+  drawPlayer() {
+    const ctx = this.ctx;
+    const { x, y } = this.player;
+    ctx.fillStyle = "rgba(0, 0, 0, .35)";
+    ctx.beginPath();
+    ctx.ellipse(x, y + 9, 15, 5, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#c49b62";
+    ctx.beginPath();
+    ctx.arc(x, y - 10, 6, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#d7d0bc";
+    ctx.beginPath();
+    ctx.moveTo(x, y - 3);
+    ctx.lineTo(x + 10, y + 8);
+    ctx.lineTo(x - 10, y + 8);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  drawHud() {
+    const level = LEVELS[this.levelIndex];
+    this.drawText(level.name.toUpperCase(), 28, 35, 11, "#d8c69f", "left", "mono");
+    this.drawText(level.subtitle, 28, 54, 12, "#9eaaa5", "left");
+    this.drawText("DAWN", 932, 33, 9, "#d8c69f", "right", "mono");
+    this.ctx.fillStyle = "rgba(4, 10, 14, .58)";
+    this.ctx.fillRect(782, 43, 150, 6);
+    this.ctx.fillStyle = this.dawnProgress > .75 ? "#d48c70" : "#d0ad6c";
+    this.ctx.fillRect(782, 43, 150 * this.dawnProgress, 6);
+    if (this.state === "PLAYING") {
+      this.drawText("Walk the catwalk. The night is yours.", 480, 523, 10, "#adb0a7", "center", "mono");
+    }
+  }
+
+  drawStateCard() {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(5, 11, 17, .72)";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.fillStyle = "rgba(18, 29, 36, .96)";
+    ctx.fillRect(240, 150, 480, 240);
+    ctx.strokeStyle = "rgba(203, 169, 112, .7)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(240.5, 150.5, 479, 239);
+    const title = this.state === "TITLE" ? "The night watch begins" : this.state === "DAWN_TIMEOUT" ? "Dawn has broken" : this.state === "SHADOW_HIT" ? "The shadow found you" : "A bearing is found";
+    const subtitle = this.state === "TITLE" ? "A lighthouse lens waits for its stars." : "Press ENTER to try again";
+    this.drawText(title, 480, 227, 26, "#e5d7b8", "center", "serif");
+    this.drawText(subtitle, 480, 271, 13, "#aab3ad", "center");
+    this.drawText(this.state === "TITLE" ? "PRESS ENTER OR CLICK TO START" : "ENTER  ·  RETRY", 480, 331, 10, "#d6b477", "center", "mono");
+    if (this.state === "TITLE") {
+      this.drawText("WASD / ARROWS TO MOVE  ·  ~ DEBUG OVERLAY", 480, 359, 9, "#87928e", "center", "mono");
+    }
+  }
+
+  drawDebug() {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(4, 9, 13, .86)";
+    ctx.fillRect(12, 72, 220, 84);
+    this.drawText(`PLAYER ${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}`, 22, 92, 10, "#d6d3c5", "left", "mono");
+    this.drawText(`ANGLES ${this.nodes.map((node) => node.currentAngle.toFixed(1)).join(" / ")}`, 22, 112, 10, "#d6d3c5", "left", "mono");
+    this.drawText(`DAWN ${this.dawnProgress.toFixed(3)}  PATH 0`, 22, 132, 10, "#d6d3c5", "left", "mono");
+  }
+
+  drawText(text, x, y, size, color, align = "left", family = "sans") {
+    const families = { mono: '"DM Mono", monospace', serif: '"Playfair Display", Georgia, serif', sans: '"DM Sans", sans-serif' };
+    this.ctx.font = `${size}px ${families[family]}`;
+    this.ctx.textAlign = align;
+    this.ctx.textBaseline = "middle";
+    this.ctx.fillStyle = color;
+    this.ctx.fillText(text, x, y);
+  }
+}
