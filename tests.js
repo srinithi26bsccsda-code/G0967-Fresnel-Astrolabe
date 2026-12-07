@@ -93,6 +93,29 @@ test("fog bends the traced ray by its configured angle", () => {
   assert(trace.bends.length === 1);
 });
 
+test("bearing locks require the full stabilization hold", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  for (const node of game.nodes) node.currentAngle = node.targetBearing;
+  game.update(0.79);
+  assert(game.nodes.every((node) => !node.isLocked));
+  game.update(0.02);
+  assert(game.state === "LEVEL_CLEAR");
+  assert(game.nodes.every((node) => node.isLocked));
+});
+
+test("leaving tolerance drains stabilization progress", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  const [node] = game.nodes;
+  node.currentAngle = node.targetBearing;
+  game.update(0.4);
+  const progress = node.lockProgress;
+  node.currentAngle = (node.targetBearing + 30) % 360;
+  game.update(0.1);
+  assert(node.lockProgress < progress);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
