@@ -213,6 +213,17 @@ test("drifting fog wraps back into the lighthouse chamber", () => {
   assert(band.x === -band.width);
 });
 
+test("level select refuses watches that have not been unlocked", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.progress = { unlockedLevel: 0, bestRemaining: Array(LEVELS.length).fill(0) };
+  game.state = "LEVEL_SELECT";
+  game.selectLevel(4);
+  assert(game.state === "LEVEL_SELECT");
+  assert(game.levelIndex === 0);
+  game.selectLevel(0);
+  assert(game.state === "PLAYING");
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
