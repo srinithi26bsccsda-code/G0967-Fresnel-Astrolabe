@@ -33,8 +33,15 @@ export class GameEngine {
     this.fogBands = [];
     this.shadow = new DelayedShadow(3);
     this.shadowPosition = null;
+    this.storageEnabled = true;
+    this.progress = this.loadProgress();
     this.pointer = { down: false, x: 0, y: 0 };
     this.dragNode = -1;
+    this.menuReturnState = "TITLE";
+    this.audioContext = null;
+    this.flash = 0;
+    this.shadowWarningCooldown = 0;
+    this.fogWarningCooldown = 0;
     this.lastTime = 0;
     this.elapsed = 0;
     this.bindInput();
@@ -57,26 +64,56 @@ export class GameEngine {
   bindInput() {
     window.addEventListener("keydown", (event) => {
       const key = event.key.toLowerCase();
-      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "escape"].includes(key)) event.preventDefault();
+      this.wakeAudio();
       if (key === "~" || key === "`") this.debug = !this.debug;
       this.keys.add(key);
-      if (this.state === "TITLE" && (key === "enter" || key === " ")) this.beginLevel();
-      if (this.state === "LEVEL_CLEAR" && key === "enter") {
-        if (this.levelIndex + 1 < LEVELS.length) this.beginLevel(this.levelIndex + 1);
-        else this.state = "GAME_COMPLETE";
+      if ((key === "escape" || key === "p") && this.state === "PLAYING") {
+        this.keys.clear();
+        this.state = "PAUSED";
+        return;
+      }
+      if ((key === "escape" || key === "p") && this.state === "PAUSED") {
+        this.keys.clear();
+        this.state = "PLAYING";
+        return;
+      }
+      if (key === "escape" && this.state === "LEVEL_SELECT") {
+        this.state = this.menuReturnState;
+        this.keys.clear();
+        return;
+      }
+      if (key === "l" && ["TITLE", "PAUSED", "DAWN_TIMEOUT", "SHADOW_HIT", "GAME_COMPLETE"].includes(this.state)) {
+        this.openLevelSelect(this.state);
+        return;
+      }
+      if (this.state === "LEVEL_SELECT" && /^[1-5]$/.test(key)) {
+        this.selectLevel(Number(key) - 1);
+        return;
+      }
+      if (this.state === "TITLE" && (key === "enter" || key === " ")) {
+        this.beginLevel(0);
+      } else if (this.state === "LEVEL_CLEAR" && key === "enter") {
+        this.advanceAfterClear();
       } else if (this.state === "GAME_COMPLETE" && key === "enter") {
         this.beginLevel(0);
+      } else if (this.state === "PAUSED" && key === "enter") {
+        this.state = "PLAYING";
+      } else if (["DAWN_TIMEOUT", "SHADOW_HIT"].includes(this.state) && key === "enter") {
+        this.beginLevel();
+      } else if (["PAUSED", "DAWN_TIMEOUT", "SHADOW_HIT"].includes(this.state) && key === "r") {
+        this.beginLevel();
       }
-      if ((this.state === "DAWN_TIMEOUT" || this.state === "SHADOW_HIT") && key === "enter") this.beginLevel();
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
     this.canvas.addEventListener("pointerdown", (event) => {
-      this.pointer.down = true;
       this.updatePointer(event);
-      if (this.state === "TITLE") {
-        this.beginLevel();
+      this.wakeAudio();
+      if (this.state !== "PLAYING") {
+        this.handleMenuPointer();
         return;
       }
+      this.pointer.down = true;
       if (this.state === "PLAYING") {
         const index = this.nodes.findIndex((node) => Math.hypot(this.pointer.x - node.x, this.pointer.y - node.y) < 44);
         if (index >= 0) {
@@ -118,7 +155,141 @@ export class GameEngine {
     this.elapsed = 0;
     this.shadow.reset(0, this.player.x, this.player.y);
     this.shadowPosition = null;
+    this.shadowWarningCooldown = 0;
+    this.fogWarningCooldown = 0;
+    this.flash = 0;
+    this.keys.clear();
     this.state = "PLAYING";
+  }
+
+  loadProgress() {
+    const defaults = { unlockedLevel: 0, bestRemaining: Array(LEVELS.length).fill(0) };
+    try {
+      const saved = localStorage.getItem("fresnel-astrolabe.progress");
+      if (!saved) return defaults;
+      const parsed = JSON.parse(saved);
+      if (!parsed || !Number.isInteger(parsed.unlockedLevel) || !Array.isArray(parsed.bestRemaining)) {
+        console.warn("Saved Fresnel Astrolabe progress was invalid; starting fresh.");
+        return defaults;
+      }
+      return {
+        unlockedLevel: clamp(parsed.unlockedLevel, 0, LEVELS.length - 1),
+        bestRemaining: Array.from({ length: LEVELS.length }, (_, index) => {
+          const value = Number(parsed.bestRemaining[index]);
+          return Number.isFinite(value) && value > 0 ? value : 0;
+        })
+      };
+    } catch (error) {
+      console.error("Could not read Fresnel Astrolabe progress.", error);
+      this.storageEnabled = false;
+      return defaults;
+    }
+  }
+
+  saveProgress() {
+    if (!this.storageEnabled) return;
+    try {
+      localStorage.setItem("fresnel-astrolabe.progress", JSON.stringify(this.progress));
+    } catch (error) {
+      console.error("Could not save Fresnel Astrolabe progress.", error);
+      this.storageEnabled = false;
+    }
+  }
+
+  recordLevelClear() {
+    const remaining = Math.max(0, LEVELS[this.levelIndex].timeLimit - this.elapsed);
+    this.progress.bestRemaining[this.levelIndex] = Math.max(this.progress.bestRemaining[this.levelIndex], remaining);
+    this.progress.unlockedLevel = Math.max(this.progress.unlockedLevel, Math.min(this.levelIndex + 1, LEVELS.length - 1));
+    this.saveProgress();
+  }
+
+  advanceAfterClear() {
+    if (this.levelIndex + 1 < LEVELS.length) this.beginLevel(this.levelIndex + 1);
+    else this.state = "GAME_COMPLETE";
+  }
+
+  openLevelSelect(returnState) {
+    this.menuReturnState = returnState;
+    this.keys.clear();
+    this.state = "LEVEL_SELECT";
+  }
+
+  selectLevel(index) {
+    if (index <= this.progress.unlockedLevel && index >= 0 && index < LEVELS.length) {
+      this.beginLevel(index);
+    }
+  }
+
+  handleMenuPointer() {
+    const { x, y } = this.pointer;
+    if (this.state === "TITLE") {
+      if (this.hit(x, y, 340, 292, 280, 38)) this.beginLevel(0);
+      else if (this.hit(x, y, 340, 340, 280, 32)) this.openLevelSelect("TITLE");
+      return;
+    }
+    if (this.state === "LEVEL_SELECT") {
+      if (this.hit(x, y, 290, 174, 380, 216)) {
+        this.selectLevel(Math.floor((y - 174) / 44));
+      } else if (this.hit(x, y, 390, 404, 180, 30)) {
+        this.state = this.menuReturnState;
+      }
+      return;
+    }
+    if (this.state === "PAUSED") {
+      if (this.hit(x, y, 340, 242, 280, 38)) this.state = "PLAYING";
+      else if (this.hit(x, y, 340, 292, 280, 38)) this.beginLevel();
+      else if (this.hit(x, y, 340, 342, 280, 38)) this.openLevelSelect("PAUSED");
+      return;
+    }
+    if (this.state === "LEVEL_CLEAR") {
+      if (this.hit(x, y, 340, 312, 280, 38)) this.advanceAfterClear();
+      else if (this.hit(x, y, 340, 358, 280, 30)) this.openLevelSelect("LEVEL_CLEAR");
+      return;
+    }
+    if (this.state === "GAME_COMPLETE") {
+      if (this.hit(x, y, 340, 312, 280, 38)) this.beginLevel(0);
+      else if (this.hit(x, y, 340, 358, 280, 30)) this.openLevelSelect("GAME_COMPLETE");
+      return;
+    }
+    if (this.state === "DAWN_TIMEOUT" || this.state === "SHADOW_HIT") {
+      if (this.hit(x, y, 340, 312, 280, 38)) this.beginLevel();
+      else if (this.hit(x, y, 340, 358, 280, 30)) this.openLevelSelect(this.state);
+    }
+  }
+
+  hit(x, y, left, top, width, height) {
+    return x >= left && x <= left + width && y >= top && y <= top + height;
+  }
+
+  wakeAudio() {
+    if (!this.audioContext) {
+      const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextConstructor) return;
+      this.audioContext = new AudioContextConstructor();
+    }
+    if (this.audioContext.state === "suspended") {
+      this.audioContext.resume().catch((error) => console.warn("Audio could not be resumed.", error));
+    }
+  }
+
+  playTone(frequency, duration, volume, type = "sine", delay = 0) {
+    if (!this.audioContext) return;
+    const now = this.audioContext.currentTime + delay;
+    const oscillator = this.audioContext.createOscillator();
+    const gain = this.audioContext.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, now);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    oscillator.connect(gain);
+    gain.connect(this.audioContext.destination);
+    oscillator.start(now);
+    oscillator.stop(now + duration);
+  }
+
+  playLockChime() {
+    this.playTone(660, 0.18, 0.035);
+    this.playTone(880, 0.3, 0.03, "sine", 0.12);
   }
 
   frame(timestamp) {
@@ -131,6 +302,9 @@ export class GameEngine {
 
   update(dt) {
     if (this.state !== "PLAYING") return;
+    this.flash = Math.max(0, this.flash - dt * 1.8);
+    this.shadowWarningCooldown = Math.max(0, this.shadowWarningCooldown - dt);
+    this.fogWarningCooldown = Math.max(0, this.fogWarningCooldown - dt);
     this.elapsed += dt;
     const level = LEVELS[this.levelIndex];
     this.dawnProgress = clamp(this.elapsed / level.timeLimit, 0, 1);
@@ -176,16 +350,38 @@ export class GameEngine {
     this.shadowPosition = this.elapsed >= this.shadow.delay
       ? this.shadow.positionAt(this.elapsed - this.shadow.delay)
       : null;
-    if (this.shadowPosition && Math.hypot(this.player.x - this.shadowPosition.x, this.player.y - this.shadowPosition.y) < 19) {
-      this.state = "SHADOW_HIT";
-      return;
+    if (!this.shadowPosition && this.elapsed >= this.shadow.delay - 0.8 && this.shadowWarningCooldown === 0) {
+      this.playTone(118, 0.24, 0.025, "sine");
+      this.shadowWarningCooldown = 1.1;
+    }
+    if (this.shadowPosition) {
+      const shadowDistance = Math.hypot(this.player.x - this.shadowPosition.x, this.player.y - this.shadowPosition.y);
+      if (shadowDistance < 19) {
+        this.playTone(92, 0.55, 0.055, "triangle");
+        this.state = "SHADOW_HIT";
+        return;
+      }
+      if (shadowDistance < 105 && this.shadowWarningCooldown === 0) {
+        this.playTone(118, 0.24, 0.025, "sine");
+        this.shadowWarningCooldown = 1.1;
+      }
+    }
+
+    if (this.fogBands.length && this.fogWarningCooldown === 0
+      && this.traceRay(this.nodes[this.activeNode], this.nodes[this.activeNode].currentAngle).bends.length > 0) {
+      this.playTone(190, 0.16, 0.012, "sine");
+      this.fogWarningCooldown = 3.5;
     }
 
     for (const node of this.nodes) {
       if (node.isLocked) continue;
       if (this.angularError(node) <= node.tolerance) {
         node.lockProgress = Math.min(node.lockProgress + dt / node.stabilizationTime, 1);
-        if (node.lockProgress >= 1) node.isLocked = true;
+        if (node.lockProgress >= 1) {
+          node.isLocked = true;
+          this.flash = 0.85;
+          this.playLockChime();
+        }
       } else {
         node.lockProgress = Math.max(0, node.lockProgress - dt * 0.75);
       }
@@ -193,6 +389,9 @@ export class GameEngine {
 
     if (this.nodes.every((node) => node.isLocked)) {
       this.state = "LEVEL_CLEAR";
+      this.recordLevelClear();
+      this.flash = 1;
+      this.playTone(1046, 0.5, 0.045);
       return;
     }
 
@@ -210,6 +409,7 @@ export class GameEngine {
     this.drawShadow();
     this.drawPlayer();
     this.drawHud();
+    this.drawFlash();
     if (this.state !== "PLAYING") this.drawStateCard();
     if (this.debug) this.drawDebug();
   }
@@ -544,6 +744,7 @@ export class GameEngine {
   }
 
   drawHud() {
+    if (this.nodes.length === 0) return;
     const level = LEVELS[this.levelIndex];
     this.drawText(level.name.toUpperCase(), 28, 35, 11, "#d8c69f", "left", "mono");
     this.drawText(level.subtitle, 28, 54, 12, "#9eaaa5", "left");
@@ -560,8 +761,9 @@ export class GameEngine {
       const node = this.nodes[this.activeNode];
       const nearby = Math.hypot(this.player.x - node.x, this.player.y - node.y) < 110;
       const shadowNear = this.shadowPosition && Math.hypot(this.player.x - this.shadowPosition.x, this.player.y - this.shadowPosition.y) < 105;
-      if (shadowNear) {
-        this.drawText("SHADOW CLOSE  ·  KEEP MOVING", 480, 70, 10, "#e29c82", "center", "mono");
+      const shadowApproaching = !this.shadowPosition && this.elapsed >= this.shadow.delay - 0.8;
+      if (shadowNear || shadowApproaching) {
+        this.drawText(shadowNear ? "SHADOW CLOSE  ·  KEEP MOVING" : "SHADOW APPROACHING  ·  KEEP MOVING", 480, 70, 10, "#e29c82", "center", "mono");
       }
       this.drawText(nearby ? "Q / E OR ← / → ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "3-SECOND SHADOW  ·  KEEP MOVING AND WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
     }
@@ -571,20 +773,99 @@ export class GameEngine {
     const ctx = this.ctx;
     ctx.fillStyle = "rgba(5, 11, 17, .72)";
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = "rgba(18, 29, 36, .96)";
-    ctx.fillRect(240, 150, 480, 240);
+    if (this.state === "TITLE") {
+      this.drawModal(240, 145, 480, 260);
+      this.drawText("The night watch begins", 480, 205, 26, "#e5d7b8", "center", "serif");
+      this.drawText("Five nights to set the lighthouse lens.", 480, 246, 13, "#aab3ad", "center");
+      this.drawButton("BEGIN FIRST WATCH", 340, 292, 280, 38);
+      this.drawButton("SELECT A WATCH", 340, 340, 280, 32, true);
+      this.drawText("WASD MOVE  ·  Q / E ROTATE  ·  ~ DEBUG", 480, 385, 9, "#87928e", "center", "mono");
+    } else if (this.state === "LEVEL_SELECT") {
+      this.drawLevelSelect();
+    } else if (this.state === "PAUSED") {
+      this.drawModal(240, 118, 480, 304);
+      this.drawText("Watch paused", 480, 174, 26, "#e5d7b8", "center", "serif");
+      this.drawText(LEVELS[this.levelIndex].name, 480, 207, 12, "#aab3ad", "center");
+      this.drawButton("RESUME", 340, 242, 280, 38);
+      this.drawButton("RETRY THIS WATCH", 340, 292, 280, 38, true);
+      this.drawButton("LEVEL SELECT", 340, 342, 280, 38, true);
+      this.drawText("ESC / P RESUME  ·  R RETRY  ·  L LEVEL SELECT", 480, 396, 9, "#87928e", "center", "mono");
+    } else {
+      this.drawEndCard();
+    }
+  }
+
+  drawModal(x, y, width, height) {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(18, 29, 36, .97)";
+    ctx.fillRect(x, y, width, height);
     ctx.strokeStyle = "rgba(203, 169, 112, .7)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(240.5, 150.5, 479, 239);
-    const title = this.state === "TITLE" ? "The night watch begins" : this.state === "DAWN_TIMEOUT" ? "Dawn has broken" : this.state === "SHADOW_HIT" ? "The shadow found you" : this.state === "GAME_COMPLETE" ? "All five watches complete" : "The stars are fixed";
-    const subtitle = this.state === "TITLE" ? "A lighthouse lens waits for its stars." : this.state === "LEVEL_CLEAR" ? `Watch ${this.levelIndex + 1} secured. Prepare for the next.` : this.state === "GAME_COMPLETE" ? "The lighthouse has its final fix. Well kept." : "Press ENTER to try again";
-    this.drawText(title, 480, 227, 26, "#e5d7b8", "center", "serif");
-    this.drawText(subtitle, 480, 271, 13, "#aab3ad", "center");
-    const prompt = this.state === "TITLE" ? "PRESS ENTER OR CLICK TO START" : this.state === "LEVEL_CLEAR" && this.levelIndex + 1 < LEVELS.length ? "ENTER  ·  NEXT WATCH" : this.state === "GAME_COMPLETE" ? "ENTER  ·  REPLAY" : "ENTER  ·  RETRY";
-    this.drawText(prompt, 480, 331, 10, "#d6b477", "center", "mono");
-    if (this.state === "TITLE") {
-      this.drawText("WASD MOVE  ·  Q / E ROTATE  ·  ~ DEBUG OVERLAY", 480, 359, 9, "#87928e", "center", "mono");
+    ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+  }
+
+  drawButton(label, x, y, width, height, secondary = false, enabled = true) {
+    const ctx = this.ctx;
+    ctx.fillStyle = enabled ? secondary ? "rgba(35, 48, 53, .9)" : "rgba(142, 106, 57, .34)" : "rgba(27, 38, 43, .6)";
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeStyle = enabled ? secondary ? "rgba(171, 157, 126, .4)" : "rgba(207, 171, 110, .8)" : "rgba(95, 105, 101, .35)";
+    ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+    this.drawText(label, x + width / 2, y + height / 2, 10, enabled ? "#e1c58f" : "#7f8882", "center", "mono");
+  }
+
+  drawLevelSelect() {
+    this.drawModal(220, 70, 520, 400);
+    this.drawText("Choose a night watch", 480, 119, 25, "#e5d7b8", "center", "serif");
+    this.drawText("COMPLETED WATCHES UNLOCK THE NEXT BEARING", 480, 148, 9, "#9aa7a1", "center", "mono");
+    LEVELS.forEach((level, index) => {
+      const unlocked = index <= this.progress.unlockedLevel;
+      const y = 174 + index * 44;
+      this.drawButton("", 290, y, 380, 36, true, unlocked);
+      const label = `${String(index + 1).padStart(2, "0")}  ·  ${level.name}`;
+      const best = this.progress.bestRemaining[index] > 0
+        ? `BEST  ${Math.floor(this.progress.bestRemaining[index] / 60)}:${String(Math.floor(this.progress.bestRemaining[index] % 60)).padStart(2, "0")}`
+        : unlocked ? "READY" : "LOCKED";
+      this.drawText(label, 308, y + 18, 10, unlocked ? "#ded3bb" : "#737e7b", "left", "mono");
+      this.drawText(best, 650, y + 18, 8, unlocked ? "#c6aa76" : "#737e7b", "right", "mono");
+    });
+    this.drawButton("BACK", 390, 404, 180, 30, true);
+    this.drawText("1–5 SELECT  ·  ESC BACK", 480, 447, 9, "#87928e", "center", "mono");
+  }
+
+  drawEndCard() {
+    this.drawModal(240, 130, 480, 300);
+    let title = "The stars are fixed";
+    let subtitle = `Watch ${this.levelIndex + 1} secured. The next watch awaits.`;
+    let primary = "NEXT WATCH";
+    let y = 312;
+    if (this.state === "DAWN_TIMEOUT") {
+      title = "Dawn has broken";
+      subtitle = "The stars faded before the bearings could lock.";
+      primary = "RETRY THIS WATCH";
+    } else if (this.state === "SHADOW_HIT") {
+      title = "The shadow found you";
+      subtitle = "Your old trail caught up. Change your route.";
+      primary = "RETRY THIS WATCH";
+    } else if (this.state === "GAME_COMPLETE") {
+      title = "All five watches complete";
+      subtitle = "The lighthouse has its final fix. Well kept.";
+      primary = "PLAY AGAIN";
+    } else if (this.levelIndex === LEVELS.length - 1) {
+      title = "The grandmaster fix";
+      subtitle = "The final bearings are locked. The lighthouse is saved.";
+      primary = "FINISH";
     }
+    this.drawText(title, 480, 197, 25, "#e5d7b8", "center", "serif");
+    this.drawText(subtitle, 480, 239, 12, "#aab3ad", "center");
+    this.drawButton(primary, 340, y, 280, 38);
+    this.drawButton("LEVEL SELECT", 340, 358, 280, 30, true);
+    this.drawText(this.state === "LEVEL_CLEAR" ? "ENTER CONTINUE" : this.state === "GAME_COMPLETE" ? "ENTER REPLAY" : "ENTER RETRY  ·  L LEVEL SELECT", 480, 407, 9, "#87928e", "center", "mono");
+  }
+
+  drawFlash() {
+    if (this.flash <= 0) return;
+    this.ctx.fillStyle = `rgba(255, 232, 179, ${this.flash * 0.12})`;
+    this.ctx.fillRect(0, 0, WIDTH, HEIGHT);
   }
 
   drawDebug() {

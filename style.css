@@ -67,6 +67,10 @@ canvas {
   aspect-ratio: 16 / 9;
   touch-action: none;
 }
+canvas:focus-visible {
+  outline: 2px solid #d6b477;
+  outline-offset: -3px;
+}
 .footer {
   display: flex;
   justify-content: space-between;
