@@ -224,6 +224,18 @@ test("level select refuses watches that have not been unlocked", () => {
   assert(game.state === "PLAYING");
 });
 
+test("the three-second shadow collision ends the watch and retry clears the trail", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  game.update(3.1);
+  assert(game.state === "SHADOW_HIT");
+  game.beginLevel(0);
+  assert(game.state === "PLAYING");
+  assert(game.elapsed === 0);
+  assert(game.shadow.history.length === 1);
+  assert(game.shadowPosition === null);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
