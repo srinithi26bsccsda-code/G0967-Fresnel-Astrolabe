@@ -1,0 +1,107 @@
+import { AstrolabeNode } from "./astrolabe.js";
+import { LEVELS } from "./levels.js";
+import { DelayedShadow, FogBand, segmentRectInterval } from "./hazards.js";
+import { GameEngine } from "./engine.js";
+
+const results = document.querySelector("#results");
+const summary = document.querySelector("#summary");
+const cases = [];
+
+function test(name, run) {
+  cases.push({ name, run });
+}
+
+function assert(condition, message = "Assertion failed") {
+  if (!condition) throw new Error(message);
+}
+
+function close(actual, expected, tolerance = 1e-6) {
+  assert(Math.abs(actual - expected) <= tolerance, `Expected ${actual} to be within ${tolerance} of ${expected}`);
+}
+
+test("five levels have a playable set of bearings", () => {
+  assert(LEVELS.length === 5);
+  for (const level of LEVELS) {
+    assert(level.nodes.length >= 2);
+    assert(level.timeLimit > 0);
+    for (const node of level.nodes) {
+      assert(node.targetBearing >= 0 && node.targetBearing < 360);
+      assert(node.tolerance > 0);
+    }
+  }
+});
+
+test("astrolabe nodes start unlocked with a stabilization window", () => {
+  const node = new AstrolabeNode({ x: 1, y: 2, targetBearing: 45 });
+  assert(node.currentAngle === 0 && !node.isLocked && node.lockProgress === 0);
+  assert(node.stabilizationTime > 0);
+});
+
+test("delayed shadow interpolates between path samples", () => {
+  const shadow = new DelayedShadow(3);
+  shadow.reset(0, 0, 0);
+  shadow.record(1, 10, 20);
+  const middle = shadow.positionAt(0.5);
+  close(middle.x, 5);
+  close(middle.y, 10);
+});
+
+test("shadow history reset drops the previous route", () => {
+  const shadow = new DelayedShadow();
+  shadow.reset(0, 10, 10);
+  shadow.record(1, 20, 20);
+  shadow.reset(0, 4, 8);
+  assert(shadow.history.length === 1);
+  assert(shadow.positionAt(0).x === 4);
+});
+
+test("fog intersection returns the segment entry and exit", () => {
+  const interval = segmentRectInterval(0, 5, 20, 5, { x: 10, y: 2, width: 3, height: 6 });
+  close(interval.enter, 0.5);
+  close(interval.exit, 0.65);
+});
+
+test("parallel segment outside a fog band does not intersect", () => {
+  assert(segmentRectInterval(0, 0, 4, 0, { x: 1, y: 1, width: 1, height: 1 }) === null);
+});
+
+test("fog defaults keep refraction stable", () => {
+  const fog = new FogBand({ x: 1, y: 2, width: 3, height: 4 });
+  assert(fog.refractionAngleOffset === 0);
+  assert(fog.baseRefractionAngleOffset === 0);
+  assert(fog.opacity === 0.2);
+});
+
+test("clear sightline preserves its bearing", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  const trace = game.traceRay({ x: 100, y: 100 }, 0);
+  close(trace.finalBearing, 0);
+  assert(trace.bends.length === 0);
+});
+
+test("fog bends the traced ray by its configured angle", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.fogBands = [new FogBand({ x: 90, y: 50, width: 20, height: 10, refractionAngleOffset: 18 })];
+  const trace = game.traceRay({ x: 100, y: 100 }, 0);
+  close(trace.finalBearing, 18);
+  assert(trace.bends.length === 1);
+});
+
+let failures = 0;
+for (const { name, run } of cases) {
+  const item = document.createElement("li");
+  try {
+    run();
+    item.className = "pass";
+    item.textContent = `PASS  ${name}`;
+  } catch (error) {
+    failures += 1;
+    item.className = "fail";
+    item.textContent = `FAIL  ${name}: ${error.message}`;
+  }
+  results.append(item);
+}
+
+summary.textContent = `${cases.length - failures}/${cases.length} tests passed`;
+summary.className = failures ? "fail" : "pass";
+document.title = failures ? "FAIL — Fresnel Astrolabe tests" : "PASS — Fresnel Astrolabe tests";
