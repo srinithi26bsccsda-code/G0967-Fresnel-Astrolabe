@@ -1,5 +1,6 @@
 import { LEVELS } from "./levels.js";
 import { AstrolabeNode } from "./astrolabe.js";
+import { DelayedShadow } from "./hazards.js";
 
 const WIDTH = 960;
 const HEIGHT = 540;
@@ -22,6 +23,8 @@ export class GameEngine {
     this.dawnProgress = 0;
     this.activeNode = 0;
     this.nodes = [];
+    this.shadow = new DelayedShadow(3);
+    this.shadowPosition = null;
     this.pointer = { down: false, x: 0, y: 0 };
     this.dragNode = -1;
     this.lastTime = 0;
@@ -99,6 +102,8 @@ export class GameEngine {
     this.activeNode = 0;
     this.dawnProgress = 0;
     this.elapsed = 0;
+    this.shadow.reset(0, this.player.x, this.player.y);
+    this.shadowPosition = null;
     this.state = "PLAYING";
   }
 
@@ -146,6 +151,15 @@ export class GameEngine {
       }
     }
 
+    this.shadow.record(this.elapsed, this.player.x, this.player.y);
+    this.shadowPosition = this.elapsed >= this.shadow.delay
+      ? this.shadow.positionAt(this.elapsed - this.shadow.delay)
+      : null;
+    if (this.shadowPosition && Math.hypot(this.player.x - this.shadowPosition.x, this.player.y - this.shadowPosition.y) < 19) {
+      this.state = "SHADOW_HIT";
+      return;
+    }
+
     for (const node of this.nodes) {
       if (node.isLocked) continue;
       if (node.angularError <= node.tolerance) {
@@ -171,6 +185,7 @@ export class GameEngine {
     this.drawLens();
     this.drawChamber();
     this.drawNodes();
+    this.drawShadow();
     this.drawPlayer();
     this.drawHud();
     if (this.state !== "PLAYING") this.drawStateCard();
@@ -383,6 +398,44 @@ export class GameEngine {
     ctx.fill();
   }
 
+  drawShadow() {
+    if (!this.shadowPosition) return;
+    const ctx = this.ctx;
+    const trail = this.shadow.trailSince(Math.max(0, this.elapsed - this.shadow.delay));
+    for (let index = 1; index < trail.length; index += 1) {
+      const previous = trail[index - 1];
+      const sample = trail[index];
+      ctx.strokeStyle = `rgba(130, 165, 165, ${0.035 + (index / trail.length) * 0.16})`;
+      ctx.lineWidth = 2 + (index / trail.length) * 2;
+      ctx.beginPath();
+      ctx.moveTo(previous.x, previous.y + 3);
+      ctx.lineTo(sample.x, sample.y + 3);
+      ctx.stroke();
+    }
+
+    const { x, y } = this.shadowPosition;
+    const distance = Math.hypot(this.player.x - x, this.player.y - y);
+    const warning = distance < 105;
+    ctx.save();
+    ctx.globalAlpha = warning ? 0.72 : 0.48;
+    ctx.fillStyle = warning ? "#b36357" : "#10171b";
+    ctx.beginPath();
+    ctx.arc(x, y - 10, 7, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, y - 3);
+    ctx.lineTo(x + 12, y + 9);
+    ctx.lineTo(x - 12, y + 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = warning ? "rgba(226, 130, 104, .8)" : "rgba(152, 187, 184, .38)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, warning ? 21 : 16, 0, TAU);
+    ctx.stroke();
+  }
+
   drawHud() {
     const level = LEVELS[this.levelIndex];
     this.drawText(level.name.toUpperCase(), 28, 35, 11, "#d8c69f", "left", "mono");
@@ -395,7 +448,11 @@ export class GameEngine {
     if (this.state === "PLAYING") {
       const node = this.nodes[this.activeNode];
       const nearby = Math.hypot(this.player.x - node.x, this.player.y - node.y) < 110;
-      this.drawText(nearby ? "Q / E OR ← / → ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "WALK CLOSE TO AN ASTROLABE TO ALIGN ITS STAR", 480, 523, 9, "#adb0a7", "center", "mono");
+      const shadowNear = this.shadowPosition && Math.hypot(this.player.x - this.shadowPosition.x, this.player.y - this.shadowPosition.y) < 105;
+      if (shadowNear) {
+        this.drawText("SHADOW CLOSE  ·  KEEP MOVING", 480, 70, 10, "#e29c82", "center", "mono");
+      }
+      this.drawText(nearby ? "Q / E OR ← / → ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "3-SECOND SHADOW  ·  KEEP MOVING AND WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
     }
   }
 
@@ -424,7 +481,7 @@ export class GameEngine {
     ctx.fillRect(12, 72, 220, 84);
     this.drawText(`PLAYER ${this.player.x.toFixed(1)}, ${this.player.y.toFixed(1)}`, 22, 92, 10, "#d6d3c5", "left", "mono");
     this.drawText(`ANGLES ${this.nodes.map((node) => node.currentAngle.toFixed(1)).join(" / ")}`, 22, 112, 10, "#d6d3c5", "left", "mono");
-    this.drawText(`DAWN ${this.dawnProgress.toFixed(3)}  PATH 0`, 22, 132, 10, "#d6d3c5", "left", "mono");
+    this.drawText(`DAWN ${this.dawnProgress.toFixed(3)}  PATH ${this.shadow.history.length}`, 22, 132, 10, "#d6d3c5", "left", "mono");
   }
 
   drawText(text, x, y, size, color, align = "left", family = "sans") {

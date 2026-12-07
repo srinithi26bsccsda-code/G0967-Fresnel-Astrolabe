@@ -9,3 +9,44 @@ export class FogBand {
     this.refractionAngleOffset = refractionAngleOffset;
   }
 }
+
+export class DelayedShadow {
+  constructor(delay = 3) {
+    this.delay = delay;
+    this.history = [];
+  }
+
+  reset(time, x, y) {
+    this.history = [{ time, x, y }];
+  }
+
+  record(time, x, y) {
+    this.history.push({ time, x, y });
+    const cutoff = time - this.delay - 0.15;
+    while (this.history.length > 2 && this.history[1].time < cutoff) {
+      this.history.shift();
+    }
+  }
+
+  positionAt(time) {
+    if (this.history.length === 0 || time < this.history[0].time) return null;
+    for (let index = 1; index < this.history.length; index += 1) {
+      const after = this.history[index];
+      if (after.time >= time) {
+        const before = this.history[index - 1];
+        const span = after.time - before.time;
+        const ratio = span === 0 ? 0 : (time - before.time) / span;
+        return {
+          x: before.x + (after.x - before.x) * ratio,
+          y: before.y + (after.y - before.y) * ratio
+        };
+      }
+    }
+    const last = this.history[this.history.length - 1];
+    return { x: last.x, y: last.y };
+  }
+
+  trailSince(time) {
+    return this.history.filter((sample) => sample.time >= time);
+  }
+}
