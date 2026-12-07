@@ -248,6 +248,19 @@ test("screen reader status announces state transitions once", () => {
   assert(status.textContent === "Watch paused.");
 });
 
+test("cleared watches advance in order and the last clears to completion", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  game.state = "LEVEL_CLEAR";
+  game.advanceAfterClear();
+  assert(game.levelIndex === 1 && game.state === "PLAYING");
+  game.beginLevel(LEVELS.length - 1);
+  game.state = "LEVEL_CLEAR";
+  game.advanceAfterClear();
+  assert(game.levelIndex === LEVELS.length - 1);
+  assert(game.state === "GAME_COMPLETE");
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
