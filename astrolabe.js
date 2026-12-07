@@ -7,5 +7,11 @@ export class AstrolabeNode {
     this.tolerance = tolerance;
     this.lockProgress = 0;
     this.isLocked = false;
+    this.stabilizationTime = 0.8;
+  }
+
+  get angularError() {
+    const difference = ((this.currentAngle - this.targetBearing + 540) % 360) - 180;
+    return Math.abs(difference);
   }
 }

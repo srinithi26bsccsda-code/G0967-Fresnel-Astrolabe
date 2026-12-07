@@ -9,11 +9,6 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-function angleDistance(a, b) {
-  const delta = ((a - b + 540) % 360) - 180;
-  return Math.abs(delta);
-}
-
 export class GameEngine {
   constructor(canvas) {
     this.canvas = canvas;
@@ -28,6 +23,7 @@ export class GameEngine {
     this.activeNode = 0;
     this.nodes = [];
     this.pointer = { down: false, x: 0, y: 0 };
+    this.dragNode = -1;
     this.lastTime = 0;
     this.elapsed = 0;
     this.bindInput();
@@ -61,16 +57,38 @@ export class GameEngine {
     this.canvas.addEventListener("pointerdown", (event) => {
       this.pointer.down = true;
       this.updatePointer(event);
-      if (this.state === "TITLE") this.beginLevel();
+      if (this.state === "TITLE") {
+        this.beginLevel();
+        return;
+      }
+      if (this.state === "PLAYING") {
+        const index = this.nodes.findIndex((node) => Math.hypot(this.pointer.x - node.x, this.pointer.y - node.y) < 44);
+        if (index >= 0) {
+          this.activeNode = index;
+          this.dragNode = index;
+          this.setNodeAngleFromPointer(this.nodes[index]);
+        }
+      }
     });
-    this.canvas.addEventListener("pointermove", (event) => this.updatePointer(event));
-    window.addEventListener("pointerup", () => { this.pointer.down = false; });
+    this.canvas.addEventListener("pointermove", (event) => {
+      this.updatePointer(event);
+      if (this.pointer.down && this.dragNode >= 0) this.setNodeAngleFromPointer(this.nodes[this.dragNode]);
+    });
+    window.addEventListener("pointerup", () => {
+      this.pointer.down = false;
+      this.dragNode = -1;
+    });
   }
 
   updatePointer(event) {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * WIDTH;
     this.pointer.y = ((event.clientY - rect.top) / rect.height) * HEIGHT;
+  }
+
+  setNodeAngleFromPointer(node) {
+    const angle = Math.atan2(this.pointer.y - node.y, this.pointer.x - node.x) * (180 / Math.PI) + 90;
+    node.currentAngle = (angle + 360) % 360;
   }
 
   beginLevel(index = this.levelIndex) {
@@ -108,12 +126,39 @@ export class GameEngine {
     this.player.x = clamp(this.player.x + (dx / length) * this.player.speed * dt, 82, 878);
     this.player.y = clamp(this.player.y + (dy / length) * this.player.speed * dt, 333, 478);
 
-    if (this.keys.has("e") || this.keys.has(" ")) {
+    if (this.keys.has(" ") && !this.spaceWasDown) {
       const closest = this.nodes.reduce((best, node, index) => {
         const distance = Math.hypot(this.player.x - node.x, this.player.y - node.y);
         return distance < best.distance ? { index, distance } : best;
       }, { index: this.activeNode, distance: Infinity });
-      if (closest.distance < 95) this.activeNode = closest.index;
+      if (closest.distance < 120) this.activeNode = closest.index;
+    }
+    this.spaceWasDown = this.keys.has(" ");
+
+    const activeNode = this.nodes[this.activeNode];
+    const nearActiveNode = Math.hypot(this.player.x - activeNode.x, this.player.y - activeNode.y) < 110;
+    if (nearActiveNode && this.dragNode < 0 && !activeNode.isLocked) {
+      const direction = (this.keys.has("e") || this.keys.has("arrowright") ? 1 : 0)
+        - (this.keys.has("q") || this.keys.has("arrowleft") ? 1 : 0);
+      if (direction !== 0) {
+        const precision = this.keys.has("shift") ? 22 : 90;
+        activeNode.currentAngle = (activeNode.currentAngle + direction * precision * dt + 360) % 360;
+      }
+    }
+
+    for (const node of this.nodes) {
+      if (node.isLocked) continue;
+      if (node.angularError <= node.tolerance) {
+        node.lockProgress = Math.min(node.lockProgress + dt / node.stabilizationTime, 1);
+        if (node.lockProgress >= 1) node.isLocked = true;
+      } else {
+        node.lockProgress = Math.max(0, node.lockProgress - dt * 0.75);
+      }
+    }
+
+    if (this.nodes.every((node) => node.isLocked)) {
+      this.state = "LEVEL_CLEAR";
+      return;
     }
 
     if (this.dawnProgress >= 1) this.state = "DAWN_TIMEOUT";
@@ -234,6 +279,24 @@ export class GameEngine {
   drawNodes() {
     const ctx = this.ctx;
     this.nodes.forEach((node, index) => {
+      const rayAngle = (node.currentAngle - 90) * (Math.PI / 180);
+      const rayX = node.x + Math.cos(rayAngle) * 244;
+      const rayY = node.y + Math.sin(rayAngle) * 244;
+      const starAngle = (node.targetBearing - 90) * (Math.PI / 180);
+      const starX = node.x + Math.cos(starAngle) * 244;
+      const starY = node.y + Math.sin(starAngle) * 244;
+
+      ctx.save();
+      ctx.setLineDash([5, 6]);
+      ctx.strokeStyle = node.angularError <= node.tolerance ? "rgba(244, 224, 172, .9)" : "rgba(211, 192, 154, .48)";
+      ctx.lineWidth = node.angularError <= node.tolerance ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(node.x, node.y);
+      ctx.lineTo(rayX, rayY);
+      ctx.stroke();
+      ctx.restore();
+      this.drawStarMarker(starX, starY, node.isLocked);
+
       ctx.save();
       ctx.translate(node.x, node.y);
       ctx.fillStyle = "rgba(9, 15, 19, .45)";
@@ -245,18 +308,59 @@ export class GameEngine {
       ctx.beginPath();
       ctx.arc(0, 0, 25, 0, TAU);
       ctx.stroke();
+      ctx.strokeStyle = node.isLocked ? "#b8d5bd" : "#d8c293";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, -Math.PI / 2, -Math.PI / 2 + TAU * node.lockProgress);
+      ctx.stroke();
       ctx.strokeStyle = "rgba(202, 181, 139, .5)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(0, 0, 18, 0, TAU);
+      ctx.stroke();
+      for (let tick = 0; tick < 36; tick += 1) {
+        const angle = (tick / 36) * TAU;
+        ctx.strokeStyle = tick % 3 === 0 ? "rgba(236, 214, 174, .85)" : "rgba(211, 194, 159, .48)";
+        ctx.lineWidth = tick % 3 === 0 ? 1.4 : 0.8;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * 33, Math.sin(angle) * 33);
+        ctx.lineTo(Math.cos(angle) * (tick % 3 === 0 ? 38 : 36), Math.sin(angle) * (tick % 3 === 0 ? 38 : 36));
+        ctx.stroke();
+      }
+      const pointerAngle = (node.currentAngle - 90) * (Math.PI / 180);
+      ctx.strokeStyle = node.isLocked ? "#b8d5bd" : "#e2bd78";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(pointerAngle) * 23, Math.sin(pointerAngle) * 23);
       ctx.stroke();
       ctx.fillStyle = "#d8c293";
       ctx.beginPath();
       ctx.arc(0, 0, 4, 0, TAU);
       ctx.fill();
       ctx.restore();
-      this.drawText(`ASTROLABE ${String(index + 1).padStart(2, "0")}`, node.x, node.y + 48, 9, "#d0c2a5", "center", "mono");
+      this.drawText(`ASTROLABE ${String(index + 1).padStart(2, "0")}  ${node.isLocked ? "LOCKED" : `${node.targetBearing}°`}`, node.x, node.y + 51, 9, node.isLocked ? "#b8d5bd" : "#d0c2a5", "center", "mono");
     });
+  }
+
+  drawStarMarker(x, y, locked) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = locked ? "#d9e7c7" : "#f0d8a2";
+    ctx.shadowColor = locked ? "#d9e7c7" : "#f0d8a2";
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, TAU);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(244, 222, 177, .65)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-7, 0); ctx.lineTo(7, 0);
+    ctx.moveTo(0, -7); ctx.lineTo(0, 7);
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawPlayer() {
@@ -289,7 +393,9 @@ export class GameEngine {
     this.ctx.fillStyle = this.dawnProgress > .75 ? "#d48c70" : "#d0ad6c";
     this.ctx.fillRect(782, 43, 150 * this.dawnProgress, 6);
     if (this.state === "PLAYING") {
-      this.drawText("Walk the catwalk. The night is yours.", 480, 523, 10, "#adb0a7", "center", "mono");
+      const node = this.nodes[this.activeNode];
+      const nearby = Math.hypot(this.player.x - node.x, this.player.y - node.y) < 110;
+      this.drawText(nearby ? "Q / E OR ← / → ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "WALK CLOSE TO AN ASTROLABE TO ALIGN ITS STAR", 480, 523, 9, "#adb0a7", "center", "mono");
     }
   }
 
@@ -302,13 +408,13 @@ export class GameEngine {
     ctx.strokeStyle = "rgba(203, 169, 112, .7)";
     ctx.lineWidth = 1;
     ctx.strokeRect(240.5, 150.5, 479, 239);
-    const title = this.state === "TITLE" ? "The night watch begins" : this.state === "DAWN_TIMEOUT" ? "Dawn has broken" : this.state === "SHADOW_HIT" ? "The shadow found you" : "A bearing is found";
-    const subtitle = this.state === "TITLE" ? "A lighthouse lens waits for its stars." : "Press ENTER to try again";
+    const title = this.state === "TITLE" ? "The night watch begins" : this.state === "DAWN_TIMEOUT" ? "Dawn has broken" : this.state === "SHADOW_HIT" ? "The shadow found you" : "The stars are fixed";
+    const subtitle = this.state === "TITLE" ? "A lighthouse lens waits for its stars." : this.state === "LEVEL_CLEAR" ? "The astrolabes agree. The night is saved." : "Press ENTER to try again";
     this.drawText(title, 480, 227, 26, "#e5d7b8", "center", "serif");
     this.drawText(subtitle, 480, 271, 13, "#aab3ad", "center");
     this.drawText(this.state === "TITLE" ? "PRESS ENTER OR CLICK TO START" : "ENTER  ·  RETRY", 480, 331, 10, "#d6b477", "center", "mono");
     if (this.state === "TITLE") {
-      this.drawText("WASD / ARROWS TO MOVE  ·  ~ DEBUG OVERLAY", 480, 359, 9, "#87928e", "center", "mono");
+      this.drawText("WASD MOVE  ·  Q / E ROTATE  ·  ~ DEBUG OVERLAY", 480, 359, 9, "#87928e", "center", "mono");
     }
   }
 
