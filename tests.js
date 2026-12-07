@@ -127,6 +127,15 @@ test("tab selection cycles through the active watch's rings", () => {
   assert(game.activeNode === 0);
 });
 
+test("switching tabs pauses gameplay without auto-resuming", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  game.handleVisibilityChange(true);
+  assert(game.state === "PAUSED" && game.autoPaused);
+  game.handleVisibilityChange(false);
+  assert(game.state === "PAUSED");
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");

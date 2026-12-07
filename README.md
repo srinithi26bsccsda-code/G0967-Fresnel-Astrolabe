@@ -20,6 +20,7 @@ Then open [http://localhost:8000](http://localhost:8000). No build step or packa
 - **Tab:** select the next astrolabe.
 - **Mouse:** click and drag a ring to rotate it directly.
 - **Esc / P:** pause or resume.
+- Switching away from the tab pauses the watch; resume it when you return.
 - **R:** retry the current watch while paused or after a hit/timeout.
 - **L:** open level select; use **1–5** to launch an unlocked watch.
 - **Enter:** start, continue after a clear, retry after a failure, or replay.

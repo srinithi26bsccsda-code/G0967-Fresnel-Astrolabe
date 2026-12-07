@@ -42,6 +42,7 @@ export class GameEngine {
     this.flash = 0;
     this.shadowWarningCooldown = 0;
     this.fogWarningCooldown = 0;
+    this.autoPaused = false;
     this.lastTime = 0;
     this.elapsed = 0;
     this.bindInput();
@@ -50,7 +51,16 @@ export class GameEngine {
 
   start() {
     window.addEventListener("resize", () => this.resize());
+    document.addEventListener("visibilitychange", () => this.handleVisibilityChange(document.hidden));
     requestAnimationFrame((time) => this.frame(time));
+  }
+
+  handleVisibilityChange(hidden) {
+    if (hidden && this.state === "PLAYING") {
+      this.state = "PAUSED";
+      this.autoPaused = true;
+      this.keys.clear();
+    }
   }
 
   resize() {
@@ -76,6 +86,7 @@ export class GameEngine {
       }
       if ((key === "escape" || key === "p") && this.state === "PAUSED") {
         this.keys.clear();
+        this.autoPaused = false;
         this.state = "PLAYING";
         return;
       }
@@ -103,6 +114,7 @@ export class GameEngine {
       } else if (this.state === "GAME_COMPLETE" && key === "enter") {
         this.beginLevel(0);
       } else if (this.state === "PAUSED" && key === "enter") {
+        this.autoPaused = false;
         this.state = "PLAYING";
       } else if (["DAWN_TIMEOUT", "SHADOW_HIT"].includes(this.state) && key === "enter") {
         this.beginLevel();
@@ -246,7 +258,10 @@ export class GameEngine {
       return;
     }
     if (this.state === "PAUSED") {
-      if (this.hit(x, y, 340, 242, 280, 38)) this.state = "PLAYING";
+      if (this.hit(x, y, 340, 242, 280, 38)) {
+        this.autoPaused = false;
+        this.state = "PLAYING";
+      }
       else if (this.hit(x, y, 340, 292, 280, 38)) this.beginLevel();
       else if (this.hit(x, y, 340, 342, 280, 38)) this.openLevelSelect("PAUSED");
       return;
@@ -797,7 +812,7 @@ export class GameEngine {
       this.drawButton("RESUME", 340, 242, 280, 38);
       this.drawButton("RETRY THIS WATCH", 340, 292, 280, 38, true);
       this.drawButton("LEVEL SELECT", 340, 342, 280, 38, true);
-      this.drawText("ESC / P RESUME  ·  R RETRY  ·  L LEVEL SELECT", 480, 396, 9, "#87928e", "center", "mono");
+      this.drawText(this.autoPaused ? "PAUSED WHEN THIS TAB LOST FOCUS" : "ESC / P RESUME  ·  R RETRY  ·  L LEVEL SELECT", 480, 396, 9, "#87928e", "center", "mono");
     } else {
       this.drawEndCard();
     }
