@@ -10,8 +10,4 @@ export class AstrolabeNode {
     this.stabilizationTime = 0.8;
   }
 
-  get angularError() {
-    const difference = ((this.currentAngle - this.targetBearing + 540) % 360) - 180;
-    return Math.abs(difference);
-  }
 }

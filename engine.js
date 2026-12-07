@@ -1,6 +1,6 @@
 import { LEVELS } from "./levels.js";
 import { AstrolabeNode } from "./astrolabe.js";
-import { DelayedShadow } from "./hazards.js";
+import { DelayedShadow, FogBand, segmentRectInterval } from "./hazards.js";
 
 const WIDTH = 960;
 const HEIGHT = 540;
@@ -8,6 +8,13 @@ const TAU = Math.PI * 2;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
+}
+
+function interpolateColor(start, end, amount) {
+  const a = start.match(/[a-f\d]{2}/gi).map((part) => parseInt(part, 16));
+  const b = end.match(/[a-f\d]{2}/gi).map((part) => parseInt(part, 16));
+  const channels = a.map((channel, index) => Math.round(channel + (b[index] - channel) * amount));
+  return `rgb(${channels.join(",")})`;
 }
 
 export class GameEngine {
@@ -23,6 +30,7 @@ export class GameEngine {
     this.dawnProgress = 0;
     this.activeNode = 0;
     this.nodes = [];
+    this.fogBands = [];
     this.shadow = new DelayedShadow(3);
     this.shadowPosition = null;
     this.pointer = { down: false, x: 0, y: 0 };
@@ -98,6 +106,7 @@ export class GameEngine {
     this.levelIndex = clamp(index, 0, LEVELS.length - 1);
     const level = LEVELS[this.levelIndex];
     this.nodes = level.nodes.map((node) => new AstrolabeNode(node));
+    this.fogBands = level.fog.map((band) => new FogBand(band));
     this.player = { x: 480, y: 440, speed: 220 };
     this.activeNode = 0;
     this.dawnProgress = 0;
@@ -120,6 +129,11 @@ export class GameEngine {
     this.elapsed += dt;
     const level = LEVELS[this.levelIndex];
     this.dawnProgress = clamp(this.elapsed / level.timeLimit, 0, 1);
+    for (const band of this.fogBands) {
+      band.x += band.drift * dt;
+      if (band.x > WIDTH + 20) band.x = -band.width;
+      if (band.x + band.width < -20) band.x = WIDTH;
+    }
 
     let dx = 0;
     let dy = 0;
@@ -162,7 +176,7 @@ export class GameEngine {
 
     for (const node of this.nodes) {
       if (node.isLocked) continue;
-      if (node.angularError <= node.tolerance) {
+      if (this.angularError(node) <= node.tolerance) {
         node.lockProgress = Math.min(node.lockProgress + dt / node.stabilizationTime, 1);
         if (node.lockProgress >= 1) node.isLocked = true;
       } else {
@@ -183,6 +197,7 @@ export class GameEngine {
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     this.drawBackdrop();
     this.drawLens();
+    this.drawFog();
     this.drawChamber();
     this.drawNodes();
     this.drawShadow();
@@ -195,10 +210,11 @@ export class GameEngine {
   drawBackdrop() {
     const ctx = this.ctx;
     const dawn = this.dawnProgress;
+    const warmup = clamp((dawn - 0.32) / 0.68, 0, 1);
     const sky = ctx.createLinearGradient(0, 0, 0, 330);
-    sky.addColorStop(0, dawn > 0.7 ? "#c08169" : "#101c2c");
-    sky.addColorStop(0.58, dawn > 0.7 ? "#d19a76" : "#26394a");
-    sky.addColorStop(1, dawn > 0.7 ? "#7f8a82" : "#537079");
+    sky.addColorStop(0, interpolateColor("#101c2c", "#c08169", warmup));
+    sky.addColorStop(0.58, interpolateColor("#26394a", "#d19a76", warmup));
+    sky.addColorStop(1, interpolateColor("#537079", "#7f8a82", warmup));
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, WIDTH, 340);
     ctx.fillStyle = "#182c36";
@@ -253,7 +269,7 @@ export class GameEngine {
     }
     ctx.restore();
     const glow = ctx.createRadialGradient(480, 242, 22, 480, 242, 245);
-    glow.addColorStop(0, "rgba(218, 198, 155, .11)");
+    glow.addColorStop(0, `rgba(218, 198, 155, ${0.08 + this.dawnProgress * 0.2})`);
     glow.addColorStop(1, "rgba(218, 198, 155, 0)");
     ctx.fillStyle = glow;
     ctx.fillRect(180, 90, 600, 260);
@@ -291,26 +307,110 @@ export class GameEngine {
     this.drawText("NORTH CATWALK", 84, 392, 9, "#a9aaa0", "left", "mono");
   }
 
+  drawFog() {
+    const ctx = this.ctx;
+    for (const band of this.fogBands) {
+      ctx.save();
+      ctx.globalAlpha = band.opacity;
+      const mist = ctx.createLinearGradient(0, band.y, 0, band.y + band.height);
+      mist.addColorStop(0, "rgba(184, 209, 201, 0)");
+      mist.addColorStop(0.48, "rgba(184, 209, 201, .8)");
+      mist.addColorStop(1, "rgba(184, 209, 201, 0)");
+      ctx.fillStyle = mist;
+      ctx.fillRect(band.x, band.y, band.width, band.height);
+      ctx.fillStyle = "rgba(197, 213, 203, .32)";
+      for (let puff = 0; puff < 7; puff += 1) {
+        const x = band.x + (band.width * puff) / 6;
+        ctx.beginPath();
+        ctx.ellipse(x, band.y + band.height / 2, band.height * 1.15, band.height * 0.38, 0, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  traceRay(node, bearing) {
+    let angle = (bearing - 90) * (Math.PI / 180);
+    let x = node.x;
+    let y = node.y;
+    let remaining = 255;
+    const segments = [];
+    const bends = [];
+    const crossed = new Set();
+
+    while (remaining > 1) {
+      const endX = x + Math.cos(angle) * remaining;
+      const endY = y + Math.sin(angle) * remaining;
+      let nearest = null;
+      for (const band of this.fogBands) {
+        if (crossed.has(band)) continue;
+        const interval = segmentRectInterval(x, y, endX, endY, band);
+        if (!interval || interval.exit < 0 || interval.enter > 1) continue;
+        const enter = Math.max(interval.enter, 0);
+        if (!nearest || enter < nearest.interval.enter) nearest = { band, interval: { enter, exit: Math.min(interval.exit, 1) } };
+      }
+      if (!nearest) {
+        segments.push({ x1: x, y1: y, x2: endX, y2: endY });
+        angle = ((angle * 180 / Math.PI + 360) % 360) * (Math.PI / 180);
+        break;
+      }
+
+      const { band, interval } = nearest;
+      const entryDistance = interval.enter * remaining;
+      const exitDistance = Math.max(interval.exit, interval.enter) * remaining;
+      const entryX = x + Math.cos(angle) * entryDistance;
+      const entryY = y + Math.sin(angle) * entryDistance;
+      const exitX = x + Math.cos(angle) * exitDistance;
+      const exitY = y + Math.sin(angle) * exitDistance;
+      segments.push({ x1: x, y1: y, x2: entryX, y2: entryY });
+      bends.push({ x: exitX, y: exitY });
+      remaining -= exitDistance;
+      x = exitX;
+      y = exitY;
+      angle += band.refractionAngleOffset * (Math.PI / 180);
+      crossed.add(band);
+    }
+
+    const finalBearing = ((angle * 180 / Math.PI + 90) % 360 + 360) % 360;
+    return { segments, bends, finalBearing };
+  }
+
+  angularError(node) {
+    const difference = ((this.traceRay(node, node.currentAngle).finalBearing - node.targetBearing + 540) % 360) - 180;
+    return Math.abs(difference);
+  }
+
   drawNodes() {
     const ctx = this.ctx;
     this.nodes.forEach((node, index) => {
-      const rayAngle = (node.currentAngle - 90) * (Math.PI / 180);
-      const rayX = node.x + Math.cos(rayAngle) * 244;
-      const rayY = node.y + Math.sin(rayAngle) * 244;
-      const starAngle = (node.targetBearing - 90) * (Math.PI / 180);
-      const starX = node.x + Math.cos(starAngle) * 244;
-      const starY = node.y + Math.sin(starAngle) * 244;
+      const trace = this.traceRay(node, node.currentAngle);
+      const targetAngle = (node.targetBearing - 90) * (Math.PI / 180);
+      const starX = node.x + Math.cos(targetAngle) * 244;
+      const starY = node.y + Math.sin(targetAngle) * 244;
+      const aligned = this.angularError(node) <= node.tolerance;
 
       ctx.save();
       ctx.setLineDash([5, 6]);
-      ctx.strokeStyle = node.angularError <= node.tolerance ? "rgba(244, 224, 172, .9)" : "rgba(211, 192, 154, .48)";
-      ctx.lineWidth = node.angularError <= node.tolerance ? 2 : 1;
-      ctx.beginPath();
-      ctx.moveTo(node.x, node.y);
-      ctx.lineTo(rayX, rayY);
-      ctx.stroke();
+      ctx.strokeStyle = aligned ? "rgba(244, 224, 172, .9)" : "rgba(211, 192, 154, .48)";
+      ctx.lineWidth = aligned ? 2 : 1;
+      for (const segment of trace.segments) {
+        ctx.beginPath();
+        ctx.moveTo(segment.x1, segment.y1);
+        ctx.lineTo(segment.x2, segment.y2);
+        ctx.stroke();
+      }
       ctx.restore();
       this.drawStarMarker(starX, starY, node.isLocked);
+      for (const bend of trace.bends) {
+        ctx.fillStyle = "#b5d2cd";
+        ctx.beginPath();
+        ctx.arc(bend.x, bend.y, 4, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(204, 227, 213, .6)";
+        ctx.beginPath();
+        ctx.arc(bend.x, bend.y, 8, 0, TAU);
+        ctx.stroke();
+      }
 
       ctx.save();
       ctx.translate(node.x, node.y);
@@ -445,6 +545,10 @@ export class GameEngine {
     this.ctx.fillRect(782, 43, 150, 6);
     this.ctx.fillStyle = this.dawnProgress > .75 ? "#d48c70" : "#d0ad6c";
     this.ctx.fillRect(782, 43, 150 * this.dawnProgress, 6);
+    const remaining = Math.max(0, Math.ceil(level.timeLimit - this.elapsed));
+    this.drawText(`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`, 932, 60, 10, "#d8c69f", "right", "mono");
+    const lockCount = this.nodes.filter((node) => node.isLocked).length;
+    this.drawText(`FIX ${lockCount}/${this.nodes.length}`, 28, 73, 9, "#c8c0aa", "left", "mono");
     if (this.state === "PLAYING") {
       const node = this.nodes[this.activeNode];
       const nearby = Math.hypot(this.player.x - node.x, this.player.y - node.y) < 110;

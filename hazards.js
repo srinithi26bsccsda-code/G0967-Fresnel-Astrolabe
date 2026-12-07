@@ -10,6 +10,29 @@ export class FogBand {
   }
 }
 
+export function segmentRectInterval(x1, y1, x2, y2, rect) {
+  let enter = 0;
+  let exit = 1;
+  const axes = [
+    [x1, x2 - x1, rect.x, rect.x + rect.width],
+    [y1, y2 - y1, rect.y, rect.y + rect.height]
+  ];
+
+  for (const [origin, delta, min, max] of axes) {
+    if (Math.abs(delta) < 1e-8) {
+      if (origin < min || origin > max) return null;
+      continue;
+    }
+    let first = (min - origin) / delta;
+    let last = (max - origin) / delta;
+    if (first > last) [first, last] = [last, first];
+    enter = Math.max(enter, first);
+    exit = Math.min(exit, last);
+    if (enter > exit) return null;
+  }
+  return { enter, exit };
+}
+
 export class DelayedShadow {
   constructor(delay = 3) {
     this.delay = delay;
