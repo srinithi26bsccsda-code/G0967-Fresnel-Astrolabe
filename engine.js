@@ -64,7 +64,8 @@ export class GameEngine {
   bindInput() {
     window.addEventListener("keydown", (event) => {
       const key = event.key.toLowerCase();
-      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "escape"].includes(key)) event.preventDefault();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "escape"].includes(key)
+        || (key === "tab" && this.state === "PLAYING")) event.preventDefault();
       this.wakeAudio();
       if (key === "~" || key === "`") this.debug = !this.debug;
       this.keys.add(key);
@@ -85,6 +86,10 @@ export class GameEngine {
       }
       if (key === "l" && ["TITLE", "PAUSED", "DAWN_TIMEOUT", "SHADOW_HIT", "GAME_COMPLETE"].includes(this.state)) {
         this.openLevelSelect(this.state);
+        return;
+      }
+      if (key === "tab" && this.state === "PLAYING") {
+        this.selectNextNode();
         return;
       }
       if (this.state === "LEVEL_SELECT" && /^[1-5]$/.test(key)) {
@@ -218,6 +223,11 @@ export class GameEngine {
     if (index <= this.progress.unlockedLevel && index >= 0 && index < LEVELS.length) {
       this.beginLevel(index);
     }
+  }
+
+  selectNextNode() {
+    if (this.nodes.length === 0) return;
+    this.activeNode = (this.activeNode + 1) % this.nodes.length;
   }
 
   handleMenuPointer() {
@@ -763,7 +773,7 @@ export class GameEngine {
       if (shadowNear || shadowApproaching) {
         this.drawText(shadowNear ? "SHADOW CLOSE  ·  KEEP MOVING" : "SHADOW APPROACHING  ·  KEEP MOVING", 480, 70, 10, "#e29c82", "center", "mono");
       }
-      this.drawText(nearby ? "Q / E ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "3-SECOND SHADOW  ·  KEEP MOVING AND WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
+      this.drawText(nearby ? "Q / E ROTATE  ·  TAB NEXT RING  ·  DRAG TO ADJUST" : "TAB NEXT RING  ·  3-SECOND SHADOW  ·  WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
     }
   }
 

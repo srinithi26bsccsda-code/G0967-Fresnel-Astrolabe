@@ -116,6 +116,17 @@ test("leaving tolerance drains stabilization progress", () => {
   assert(node.lockProgress < progress);
 });
 
+test("tab selection cycles through the active watch's rings", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(1);
+  game.selectNextNode();
+  assert(game.activeNode === 1);
+  game.selectNextNode();
+  assert(game.activeNode === 2);
+  game.selectNextNode();
+  assert(game.activeNode === 0);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
