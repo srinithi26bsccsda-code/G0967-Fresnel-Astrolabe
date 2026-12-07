@@ -1,3 +1,8 @@
+export function angularDistance(a, b) {
+  const difference = ((a - b + 540) % 360) - 180;
+  return Math.abs(difference);
+}
+
 export class AstrolabeNode {
   constructor({ x, y, targetBearing, tolerance = 8 }) {
     this.x = x;
@@ -9,5 +14,4 @@ export class AstrolabeNode {
     this.isLocked = false;
     this.stabilizationTime = 0.8;
   }
-
 }

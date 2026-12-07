@@ -1,4 +1,4 @@
-import { AstrolabeNode } from "./astrolabe.js";
+import { angularDistance, AstrolabeNode } from "./astrolabe.js";
 import { LEVELS } from "./levels.js";
 import { DelayedShadow, FogBand, segmentRectInterval } from "./hazards.js";
 import { GameEngine } from "./engine.js";
@@ -35,6 +35,12 @@ test("astrolabe nodes start unlocked with a stabilization window", () => {
   const node = new AstrolabeNode({ x: 1, y: 2, targetBearing: 45 });
   assert(node.currentAngle === 0 && !node.isLocked && node.lockProgress === 0);
   assert(node.stabilizationTime > 0);
+});
+
+test("bearing error wraps cleanly across zero degrees", () => {
+  assert(angularDistance(359, 1) === 2);
+  assert(angularDistance(1, 359) === 2);
+  assert(angularDistance(180, 0) === 180);
 });
 
 test("delayed shadow interpolates between path samples", () => {

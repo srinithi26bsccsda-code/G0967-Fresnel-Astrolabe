@@ -1,5 +1,5 @@
 import { LEVELS } from "./levels.js";
-import { AstrolabeNode } from "./astrolabe.js";
+import { angularDistance, AstrolabeNode } from "./astrolabe.js";
 import { DelayedShadow, FogBand, segmentRectInterval } from "./hazards.js";
 
 const WIDTH = 960;
@@ -583,8 +583,7 @@ export class GameEngine {
   }
 
   angularError(node) {
-    const difference = ((this.traceRay(node, node.currentAngle).finalBearing - node.targetBearing + 540) % 360) - 180;
-    return Math.abs(difference);
+    return angularDistance(this.traceRay(node, node.currentAngle).finalBearing, node.targetBearing);
   }
 
   drawNodes() {
