@@ -193,6 +193,26 @@ test("clearing a watch saves its best remaining time and unlocks the next", () =
   assert(saves === 2);
 });
 
+test("drifting fog updates position and refraction angle over time", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(2);
+  const band = game.fogBands[0];
+  const startX = band.x;
+  const startAngle = band.refractionAngleOffset;
+  game.update(0.5);
+  close(band.x, startX + band.drift * 0.5);
+  assert(band.refractionAngleOffset !== startAngle);
+});
+
+test("drifting fog wraps back into the lighthouse chamber", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(2);
+  const band = new FogBand({ x: 950, y: 120, width: 100, height: 20, drift: 100 });
+  game.fogBands = [band];
+  game.update(0.5);
+  assert(band.x === -band.width);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
