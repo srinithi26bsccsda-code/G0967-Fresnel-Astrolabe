@@ -61,7 +61,12 @@ export class GameEngine {
       if (key === "~" || key === "`") this.debug = !this.debug;
       this.keys.add(key);
       if (this.state === "TITLE" && (key === "enter" || key === " ")) this.beginLevel();
-      if (this.state === "LEVEL_CLEAR" && key === "enter") this.beginLevel();
+      if (this.state === "LEVEL_CLEAR" && key === "enter") {
+        if (this.levelIndex + 1 < LEVELS.length) this.beginLevel(this.levelIndex + 1);
+        else this.state = "GAME_COMPLETE";
+      } else if (this.state === "GAME_COMPLETE" && key === "enter") {
+        this.beginLevel(0);
+      }
       if ((this.state === "DAWN_TIMEOUT" || this.state === "SHADOW_HIT") && key === "enter") this.beginLevel();
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
@@ -131,6 +136,8 @@ export class GameEngine {
     this.dawnProgress = clamp(this.elapsed / level.timeLimit, 0, 1);
     for (const band of this.fogBands) {
       band.x += band.drift * dt;
+      band.refractionAngleOffset = band.baseRefractionAngleOffset
+        + Math.sin(this.elapsed * band.angleDrift + band.phase) * band.angleVariation;
       if (band.x > WIDTH + 20) band.x = -band.width;
       if (band.x + band.width < -20) band.x = WIDTH;
     }
@@ -569,11 +576,12 @@ export class GameEngine {
     ctx.strokeStyle = "rgba(203, 169, 112, .7)";
     ctx.lineWidth = 1;
     ctx.strokeRect(240.5, 150.5, 479, 239);
-    const title = this.state === "TITLE" ? "The night watch begins" : this.state === "DAWN_TIMEOUT" ? "Dawn has broken" : this.state === "SHADOW_HIT" ? "The shadow found you" : "The stars are fixed";
-    const subtitle = this.state === "TITLE" ? "A lighthouse lens waits for its stars." : this.state === "LEVEL_CLEAR" ? "The astrolabes agree. The night is saved." : "Press ENTER to try again";
+    const title = this.state === "TITLE" ? "The night watch begins" : this.state === "DAWN_TIMEOUT" ? "Dawn has broken" : this.state === "SHADOW_HIT" ? "The shadow found you" : this.state === "GAME_COMPLETE" ? "All five watches complete" : "The stars are fixed";
+    const subtitle = this.state === "TITLE" ? "A lighthouse lens waits for its stars." : this.state === "LEVEL_CLEAR" ? `Watch ${this.levelIndex + 1} secured. Prepare for the next.` : this.state === "GAME_COMPLETE" ? "The lighthouse has its final fix. Well kept." : "Press ENTER to try again";
     this.drawText(title, 480, 227, 26, "#e5d7b8", "center", "serif");
     this.drawText(subtitle, 480, 271, 13, "#aab3ad", "center");
-    this.drawText(this.state === "TITLE" ? "PRESS ENTER OR CLICK TO START" : "ENTER  ·  RETRY", 480, 331, 10, "#d6b477", "center", "mono");
+    const prompt = this.state === "TITLE" ? "PRESS ENTER OR CLICK TO START" : this.state === "LEVEL_CLEAR" && this.levelIndex + 1 < LEVELS.length ? "ENTER  ·  NEXT WATCH" : this.state === "GAME_COMPLETE" ? "ENTER  ·  REPLAY" : "ENTER  ·  RETRY";
+    this.drawText(prompt, 480, 331, 10, "#d6b477", "center", "mono");
     if (this.state === "TITLE") {
       this.drawText("WASD MOVE  ·  Q / E ROTATE  ·  ~ DEBUG OVERLAY", 480, 359, 9, "#87928e", "center", "mono");
     }
