@@ -177,6 +177,22 @@ test("procedural audio can be muted and restored", () => {
   assert(game.audioEnabled);
 });
 
+test("clearing a watch saves its best remaining time and unlocks the next", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.progress = { unlockedLevel: 0, bestRemaining: Array(LEVELS.length).fill(0) };
+  game.levelIndex = 0;
+  game.elapsed = 20;
+  let saves = 0;
+  game.saveProgress = () => { saves += 1; };
+  game.recordLevelClear();
+  assert(game.progress.unlockedLevel === 1);
+  close(game.progress.bestRemaining[0], LEVELS[0].timeLimit - 20);
+  game.elapsed = 25;
+  game.recordLevelClear();
+  close(game.progress.bestRemaining[0], LEVELS[0].timeLimit - 20);
+  assert(saves === 2);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");
