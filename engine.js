@@ -127,6 +127,10 @@ export class GameEngine {
       const { key, pressed } = event.detail;
       this.setVirtualKey(key, pressed);
     });
+    window.addEventListener("game-action", (event) => {
+      if (event.detail === "next" && this.state === "PLAYING") this.selectNextNode();
+      if (event.detail === "pause") this.togglePause();
+    });
     this.canvas.addEventListener("pointerdown", (event) => {
       this.updatePointer(event);
       this.wakeAudio();
@@ -168,6 +172,17 @@ export class GameEngine {
   setVirtualKey(key, pressed) {
     if (pressed) this.keys.add(key);
     else this.keys.delete(key);
+  }
+
+  togglePause() {
+    if (this.state === "PLAYING") {
+      this.keys.clear();
+      this.state = "PAUSED";
+      this.autoPaused = false;
+    } else if (this.state === "PAUSED") {
+      this.state = "PLAYING";
+      this.autoPaused = false;
+    }
   }
 
   beginLevel(index = this.levelIndex) {

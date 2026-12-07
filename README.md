@@ -22,6 +22,7 @@ Open `tests.html` in the same browser to run the dependency-free gameplay regres
 - **Q / E:** rotate the nearby active astrolabe; hold **Shift** for finer adjustment. Arrow keys remain dedicated to movement.
 - **Space:** select the nearest astrolabe.
 - **Tab:** select the next astrolabe.
+- On touch screens, use the on-screen pad to move, rotate, select rings, and pause.
 - **Mouse:** click and drag a ring to rotate it directly.
 - **Esc / P:** pause or resume.
 - Switching away from the tab pauses the watch; resume it when you return.

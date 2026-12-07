@@ -156,6 +156,18 @@ test("virtual movement controls press and release cleanly", () => {
   assert(!game.keys.has("w"));
 });
 
+test("pause action can pause and resume without moving the clock", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  const elapsed = game.elapsed;
+  game.togglePause();
+  assert(game.state === "PAUSED");
+  game.update(5);
+  assert(game.elapsed === elapsed);
+  game.togglePause();
+  assert(game.state === "PLAYING");
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");

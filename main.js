@@ -20,3 +20,9 @@ for (const button of document.querySelectorAll("[data-control]")) {
   button.addEventListener("pointercancel", release);
   button.addEventListener("lostpointercapture", release);
 }
+
+for (const button of document.querySelectorAll("[data-action]")) {
+  button.addEventListener("click", () => {
+    window.dispatchEvent(new CustomEvent("game-action", { detail: button.getAttribute("data-action") }));
+  });
+}

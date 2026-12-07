@@ -91,7 +91,8 @@ canvas:focus-visible {
 @media (pointer: coarse), (max-width: 640px) {
   .touch-controls {
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
+    align-items: flex-end;
     padding: 8px 12px 12px;
     background: #111d25;
   }
@@ -115,4 +116,20 @@ canvas:focus-visible {
   .touch-dpad button:nth-child(3) { grid-column: 2; grid-row: 2; }
   .touch-dpad button:nth-child(4) { grid-column: 3; grid-row: 2; }
   .touch-dpad button:active { background: #8e6a39; }
+  .touch-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 48px);
+    grid-template-rows: repeat(2, 38px);
+    gap: 4px;
+  }
+  .touch-actions button {
+    border: 1px solid rgba(202, 166, 106, .55);
+    border-radius: 4px;
+    background: #26363d;
+    color: #ead9b4;
+    font: 13px "DM Mono", monospace;
+    touch-action: none;
+    user-select: none;
+  }
+  .touch-actions button:active { background: #8e6a39; }
 }
