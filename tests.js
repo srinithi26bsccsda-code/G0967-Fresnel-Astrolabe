@@ -261,6 +261,18 @@ test("cleared watches advance in order and the last clears to completion", () =>
   assert(game.state === "GAME_COMPLETE");
 });
 
+test("window blur pauses the watch and releases held controls", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.beginLevel(0);
+  game.setVirtualKey("w", true);
+  game.pointer.down = true;
+  game.dragNode = 1;
+  game.handleWindowBlur();
+  assert(game.state === "PAUSED" && game.autoPaused);
+  assert(game.keys.size === 0);
+  assert(!game.pointer.down && game.dragNode === -1);
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");

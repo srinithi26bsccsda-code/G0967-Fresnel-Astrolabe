@@ -55,7 +55,15 @@ export class GameEngine {
   start() {
     window.addEventListener("resize", () => this.resize());
     document.addEventListener("visibilitychange", () => this.handleVisibilityChange(document.hidden));
+    window.addEventListener("blur", () => this.handleWindowBlur());
     requestAnimationFrame((time) => this.frame(time));
+  }
+
+  handleWindowBlur() {
+    this.keys.clear();
+    this.pointer.down = false;
+    this.dragNode = -1;
+    this.handleVisibilityChange(true);
   }
 
   handleVisibilityChange(hidden) {
@@ -156,10 +164,12 @@ export class GameEngine {
       this.updatePointer(event);
       if (this.pointer.down && this.dragNode >= 0) this.setNodeAngleFromPointer(this.nodes[this.dragNode]);
     });
-    window.addEventListener("pointerup", () => {
+    const releasePointer = () => {
       this.pointer.down = false;
       this.dragNode = -1;
-    });
+    };
+    window.addEventListener("pointerup", releasePointer);
+    window.addEventListener("pointercancel", releasePointer);
   }
 
   updatePointer(event) {
@@ -482,7 +492,7 @@ export class GameEngine {
       LEVEL_CLEAR: `${levelName} complete. Press Enter for the next watch.`,
       DAWN_TIMEOUT: "Dawn has broken. Retry the watch or choose another.",
       SHADOW_HIT: "The trailing shadow caught you. Retry the watch.",
-      PAUSED: this.autoPaused ? "Watch paused because the tab lost focus." : "Watch paused.",
+      PAUSED: this.autoPaused ? "Watch paused because the game window lost focus." : "Watch paused.",
       LEVEL_SELECT: "Level select. Choose an unlocked watch.",
       GAME_COMPLETE: "All five watches complete. Press Enter to play again."
     };
@@ -864,7 +874,7 @@ export class GameEngine {
       this.drawButton("RESUME", 340, 242, 280, 38);
       this.drawButton("RETRY THIS WATCH", 340, 292, 280, 38, true);
       this.drawButton("LEVEL SELECT", 340, 342, 280, 38, true);
-      this.drawText(this.autoPaused ? "PAUSED WHEN THIS TAB LOST FOCUS" : "ESC / P RESUME  ·  R RETRY  ·  L LEVEL SELECT", 480, 396, 9, "#87928e", "center", "mono");
+      this.drawText(this.autoPaused ? "PAUSED WHEN THIS WINDOW LOST FOCUS" : "ESC / P RESUME  ·  R RETRY  ·  L LEVEL SELECT", 480, 396, 9, "#87928e", "center", "mono");
     } else {
       this.drawEndCard();
     }
