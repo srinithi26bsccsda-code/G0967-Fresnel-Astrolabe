@@ -338,8 +338,7 @@ export class GameEngine {
     const activeNode = this.nodes[this.activeNode];
     const nearActiveNode = Math.hypot(this.player.x - activeNode.x, this.player.y - activeNode.y) < 110;
     if (nearActiveNode && this.dragNode < 0 && !activeNode.isLocked) {
-      const direction = (this.keys.has("e") || this.keys.has("arrowright") ? 1 : 0)
-        - (this.keys.has("q") || this.keys.has("arrowleft") ? 1 : 0);
+      const direction = (this.keys.has("e") ? 1 : 0) - (this.keys.has("q") ? 1 : 0);
       if (direction !== 0) {
         const precision = this.keys.has("shift") ? 22 : 90;
         activeNode.currentAngle = (activeNode.currentAngle + direction * precision * dt + 360) % 360;
@@ -764,7 +763,7 @@ export class GameEngine {
       if (shadowNear || shadowApproaching) {
         this.drawText(shadowNear ? "SHADOW CLOSE  ·  KEEP MOVING" : "SHADOW APPROACHING  ·  KEEP MOVING", 480, 70, 10, "#e29c82", "center", "mono");
       }
-      this.drawText(nearby ? "Q / E OR ← / → ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "3-SECOND SHADOW  ·  KEEP MOVING AND WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
+      this.drawText(nearby ? "Q / E ROTATE  ·  SPACE SELECT  ·  DRAG THE RING" : "3-SECOND SHADOW  ·  KEEP MOVING AND WATCH YOUR TRAIL", 480, 523, 9, "#adb0a7", "center", "mono");
     }
   }
 

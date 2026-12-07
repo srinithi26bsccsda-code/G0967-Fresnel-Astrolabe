@@ -15,7 +15,7 @@ Then open [http://localhost:8000](http://localhost:8000). No build step or packa
 ## Controls
 
 - **WASD / arrow keys:** move along the catwalk.
-- **Q / E:** rotate the nearby active astrolabe; hold **Shift** for finer adjustment.
+- **Q / E:** rotate the nearby active astrolabe; hold **Shift** for finer adjustment. Arrow keys remain dedicated to movement.
 - **Space:** select the nearest astrolabe.
 - **Mouse:** click and drag a ring to rotate it directly.
 - **Esc / P:** pause or resume.
