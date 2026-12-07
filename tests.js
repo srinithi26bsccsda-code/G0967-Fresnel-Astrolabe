@@ -148,6 +148,14 @@ test("switching tabs pauses gameplay without auto-resuming", () => {
   assert(game.state === "PAUSED");
 });
 
+test("virtual movement controls press and release cleanly", () => {
+  const game = new GameEngine(document.createElement("canvas"));
+  game.setVirtualKey("w", true);
+  assert(game.keys.has("w"));
+  game.setVirtualKey("w", false);
+  assert(!game.keys.has("w"));
+});
+
 let failures = 0;
 for (const { name, run } of cases) {
   const item = document.createElement("li");

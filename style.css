@@ -71,6 +71,7 @@ canvas:focus-visible {
   outline: 2px solid #d6b477;
   outline-offset: -3px;
 }
+.touch-controls { display: none; }
 .footer {
   display: flex;
   justify-content: space-between;
@@ -85,4 +86,33 @@ canvas:focus-visible {
   .masthead { align-items: flex-start; flex-direction: column; gap: 5px; }
   .footer { flex-direction: column; }
   .key-hint { text-align: left; }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .touch-controls {
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px 12px 12px;
+    background: #111d25;
+  }
+  .touch-dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 42px);
+    grid-template-rows: repeat(2, 38px);
+    gap: 4px;
+  }
+  .touch-dpad button {
+    border: 1px solid rgba(202, 166, 106, .55);
+    border-radius: 4px;
+    background: #26363d;
+    color: #ead9b4;
+    font: 18px "DM Mono", monospace;
+    touch-action: none;
+    user-select: none;
+  }
+  .touch-dpad button:nth-child(1) { grid-column: 2; }
+  .touch-dpad button:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .touch-dpad button:nth-child(3) { grid-column: 2; grid-row: 2; }
+  .touch-dpad button:nth-child(4) { grid-column: 3; grid-row: 2; }
+  .touch-dpad button:active { background: #8e6a39; }
 }

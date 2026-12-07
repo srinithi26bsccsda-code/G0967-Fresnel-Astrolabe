@@ -123,6 +123,10 @@ export class GameEngine {
       }
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
+    window.addEventListener("game-control", (event) => {
+      const { key, pressed } = event.detail;
+      this.setVirtualKey(key, pressed);
+    });
     this.canvas.addEventListener("pointerdown", (event) => {
       this.updatePointer(event);
       this.wakeAudio();
@@ -159,6 +163,11 @@ export class GameEngine {
   setNodeAngleFromPointer(node) {
     const angle = Math.atan2(this.pointer.y - node.y, this.pointer.x - node.x) * (180 / Math.PI) + 90;
     node.currentAngle = (angle + 360) % 360;
+  }
+
+  setVirtualKey(key, pressed) {
+    if (pressed) this.keys.add(key);
+    else this.keys.delete(key);
   }
 
   beginLevel(index = this.levelIndex) {
