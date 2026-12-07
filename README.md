@@ -12,6 +12,10 @@ py -m http.server 8000
 
 Then open [http://localhost:8000](http://localhost:8000). No build step or package install is required. Google Fonts are optional; system fallbacks are included.
 
+## Run regression checks
+
+Open `tests.html` in the same browser to run the dependency-free gameplay regression checks. A passing run updates the page title and reports all cases as passed.
+
 ## Controls
 
 - **WASD / arrow keys:** move along the catwalk.
