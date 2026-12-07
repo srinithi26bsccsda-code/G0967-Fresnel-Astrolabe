@@ -83,6 +83,12 @@ test("parallel segment outside a fog band does not intersect", () => {
   assert(segmentRectInterval(0, 0, 4, 0, { x: 1, y: 1, width: 1, height: 1 }) === null);
 });
 
+test("sightline parallel to a fog edge keeps its exact intersection interval", () => {
+  const interval = segmentRectInterval(0, 2, 10, 2, { x: 3, y: 2, width: 4, height: 6 });
+  close(interval.enter, 0.3);
+  close(interval.exit, 0.7);
+});
+
 test("fog defaults keep refraction stable", () => {
   const fog = new FogBand({ x: 1, y: 2, width: 3, height: 4 });
   assert(fog.refractionAngleOffset === 0);
